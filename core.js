@@ -1,0 +1,164 @@
+(function (raiz) {
+  'use strict';
+  const MODELOS = {
+    antes: 'Oi, {nome}! Tudo bem? Passando para lembrar do valor de {valor} ({serviço}), que vence em {data}.\nMeu Pix: {pix}\nObrigado!',
+    dia: 'Oi, {nome}! Tudo bem? O valor de {valor} ({serviço}) vence hoje.\nMeu Pix: {pix}\nObrigado!',
+    atrasado: 'Oi, {nome}! Tudo bem? O valor de {valor} ({serviço}) venceu em {data} e ainda consta em aberto aqui. Se já pagou, me avise, por favor.\nMeu Pix: {pix}',
+    convite: 'Oi, {nome}! Tudo bem? Já faz um tempo desde o último serviço ({serviço}). Quer marcar um novo horário?'
+  };
+  const novoEstado = () => ({
+    versao: 1,
+    config: { pix: '', diasAntes: 1, diasDepois: 3, mesesSumido: 6, avisoVoz: false, modelos: { ...MODELOS } },
+    clientes: [], servicos: [], pagamentos: [], cobrancas: []
+  });
+  let seq = 0;
+  const id = () => Date.now().toString(36) + (seq++).toString(36) + Math.random().toString(36).slice(2, 7);
+  const semAcento = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+  function lerDinheiro(t) {
+    t = String(t).replace(/r\$/i, '').replace(/\s/g, '');
+    if (/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(t)) t = t.replace(/\./g, '').replace(',', '.');
+    else if (/^\d+([.,]\d{1,2})?$/.test(t)) t = t.replace(',', '.');
+    else return null;
+    const v = Math.round(Number(t) * 100);
+    return Number.isSafeInteger(v) ? v : null;
+  }
+  const dinheiro = c => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+  const iso = d => d.toISOString().slice(0, 10);
+  const utc = s => new Date(s + 'T00:00:00Z');
+  const hoje = () => { const d = new Date(); return iso(new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()))); };
+  const maisDias = (s, n) => { const d = utc(s); d.setUTCDate(d.getUTCDate() + n); return iso(d); };
+  function maisMeses(s, n) {
+    const [a, m, d] = s.split('-').map(Number);
+    const ultimo = new Date(Date.UTC(a, m + n, 0)).getUTCDate();
+    return iso(new Date(Date.UTC(a, m - 1 + n, Math.min(d, ultimo))));
+  }
+  function dataValida(s) {
+    if (typeof s !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(s)) return false;
+    const d = utc(s);
+    return !isNaN(d) && iso(d) === s;
+  }
+  const dataBr = s => s.split('-').reverse().join('/');
+
+  function parcelar(total, n, primeiro) {
+    const base = Math.floor(total / n), resto = total - base * n;
+    return Array.from({ length: n }, (_, i) => ({ id: id(), valor: base + (i < resto ? 1 : 0), venc: maisMeses(primeiro, i) }));
+  }
+
+  const pagosDe = (s, sid) => s.pagamentos.filter(p => p.servicoId === sid);
+  function resumoServico(s, serv, dia) {
+    const total = serv.parcelas.reduce((a, p) => a + p.valor, 0);
+    const pago = pagosDe(s, serv.id).reduce((a, p) => a + p.valor, 0);
+    let resta = pago;
+    const parcelas = [...serv.parcelas].sort((a, b) => a.venc.localeCompare(b.venc)).map(p => {
+      const usado = Math.min(resta, p.valor); resta -= usado;
+      const saldo = p.valor - usado;
+      return { ...p, saldo, situacao: !saldo ? 'pago' : p.venc < dia ? 'atrasado' : p.venc === dia ? 'hoje' : 'vencer' };
+    });
+    const aberta = parcelas.find(p => p.saldo);
+    return { total, pago, saldo: total - pago, parcelas, aberta, situacao: aberta ? aberta.situacao : 'pago' };
+  }
+  function resumoCliente(s, cid, dia) {
+    const rs = s.servicos.filter(x => x.clienteId === cid).map(x => resumoServico(s, x, dia));
+    const abertas = rs.flatMap(r => r.parcelas).filter(p => p.saldo).sort((a, b) => a.venc.localeCompare(b.venc));
+    return {
+      total: rs.reduce((a, r) => a + r.total, 0), pago: rs.reduce((a, r) => a + r.pago, 0),
+      saldo: rs.reduce((a, r) => a + r.saldo, 0), proxima: abertas[0],
+      situacao: abertas[0] ? abertas[0].situacao : rs.length ? 'pago' : 'novo'
+    };
+  }
+  function totais(s, dia) {
+    let receber = 0, atrasado = 0;
+    for (const x of s.servicos) for (const p of resumoServico(s, x, dia).parcelas) {
+      receber += p.saldo; if (p.situacao === 'atrasado') atrasado += p.saldo;
+    }
+    return { receber, atrasado };
+  }
+  function pagar(s, sid, valor, data) {
+    const serv = s.servicos.find(x => x.id === sid);
+    if (!serv) throw new Error('Serviço não encontrado.');
+    if (!Number.isSafeInteger(valor) || valor <= 0) throw new Error('Digite um valor maior que zero.');
+    if (!dataValida(data)) throw new Error('Confira a data.');
+    const saldo = resumoServico(s, serv, data).saldo;
+    if (valor > saldo) throw new Error('O valor passa do que falta pagar (' + dinheiro(saldo) + ').');
+    const p = { id: id(), servicoId: sid, valor, data };
+    s.pagamentos.push(p); return p;
+  }
+  const desfazerPagamento = (s, pid) => { s.pagamentos = s.pagamentos.filter(p => p.id !== pid); };
+
+  function cobrancaDe(s, serv, p, dia) {
+    const { diasAntes, diasDepois } = s.config;
+    const etapa = dia >= maisDias(p.venc, diasDepois) ? 'atrasado' : dia >= p.venc ? 'dia' : dia >= maisDias(p.venc, -diasAntes) ? 'antes' : 'avulsa';
+    const modelo = dia > p.venc ? 'atrasado' : dia === p.venc ? 'dia' : 'antes';
+    return { clienteId: serv.clienteId, servicoId: serv.id, parcelaId: p.id, venc: p.venc, valor: p.saldo, etapa, modelo };
+  }
+  function cobrancasDeHoje(s, dia) {
+    const lista = [];
+    for (const serv of s.servicos) for (const p of resumoServico(s, serv, dia).parcelas) {
+      if (!p.saldo) continue;
+      const c = cobrancaDe(s, serv, p, dia);
+      if (c.etapa === 'avulsa') continue;
+      if (s.cobrancas.some(e => e.parcelaId === p.id && e.venc === p.venc && e.etapa === c.etapa)) continue;
+      lista.push(c);
+    }
+    return lista.sort((a, b) => a.venc.localeCompare(b.venc));
+  }
+  const registrarEnvio = (s, c, data) => { s.cobrancas.push({ ...c, id: id(), data }); };
+  const registrarConvite = (s, clienteId, data) => { s.cobrancas.push({ id: id(), clienteId, etapa: 'convite', data }); };
+
+  function sumidos(s, dia) {
+    return s.clientes.flatMap(c => {
+      const servs = s.servicos.filter(x => x.clienteId === c.id).sort((a, b) => b.data.localeCompare(a.data));
+      if (!servs.length || resumoCliente(s, c.id, dia).saldo) return [];
+      const datas = [servs[0].data, ...s.cobrancas.filter(x => x.clienteId === c.id && x.etapa === 'convite').map(x => x.data)].sort();
+      return maisMeses(datas[datas.length - 1], s.config.mesesSumido) <= dia ? [{ cliente: c, ultimo: servs[0] }] : [];
+    });
+  }
+
+  function foneCompleto(t) {
+    let n = String(t || '').replace(/\D/g, '').replace(/^0+/, '');
+    if ((n.length === 12 || n.length === 13) && n.startsWith('55')) return n;
+    return n.length === 10 || n.length === 11 ? '55' + n : null;
+  }
+  const linkWhats = (fone, texto) => 'https://wa.me/' + foneCompleto(fone) + '?text=' + encodeURIComponent(texto);
+  function montar(modelo, d) {
+    if (!d.pix) modelo = modelo.replace(/[^.!?\n]*\{pix\}[^.!?\n]*[.!?]?/gi, '');
+    const v = { nome: d.nome, valor: dinheiro(d.valor || 0), servico: d.servico, data: d.data ? dataBr(d.data) : '', pix: d.pix };
+    return modelo.replace(/\{(nome|valor|servi[cç]o|data|pix)\}/gi, (_, k) => v[semAcento(k)]).replace(/\n{2,}/g, '\n').trim();
+  }
+
+  function parecidos(s, nome) {
+    const n = semAcento(nome); if (!n) return [];
+    return s.clientes.filter(c => { const m = semAcento(c.nome); return m === n || m.split(/\s+/)[0] === n.split(/\s+/)[0]; });
+  }
+  function excluirServico(s, sid) {
+    s.servicos = s.servicos.filter(x => x.id !== sid);
+    s.pagamentos = s.pagamentos.filter(x => x.servicoId !== sid);
+    s.cobrancas = s.cobrancas.filter(x => x.servicoId !== sid);
+  }
+  function excluirCliente(s, cid) {
+    s.servicos.filter(x => x.clienteId === cid).forEach(x => excluirServico(s, x.id));
+    s.cobrancas = s.cobrancas.filter(x => x.clienteId !== cid);
+    s.clientes = s.clientes.filter(x => x.id !== cid);
+  }
+
+  function lerCopia(texto) {
+    const erro = () => { throw new Error('Este arquivo não é uma cópia válida do app.'); };
+    let s; try { s = JSON.parse(texto); } catch { erro(); }
+    const str = x => typeof x === 'string', cent = x => Number.isSafeInteger(x) && x >= 0;
+    if (!s || s.versao !== 1 || !s.config || !s.config.modelos) erro();
+    for (const k of ['clientes', 'servicos', 'pagamentos', 'cobrancas']) if (!Array.isArray(s[k]) || s[k].some(x => !x || !str(x.id))) erro();
+    const c = s.config, num = (x, a, b) => Number.isInteger(x) && x >= a && x <= b;
+    if (!str(c.pix) || !num(c.diasAntes, 0, 30) || !num(c.diasDepois, 1, 90) || !num(c.mesesSumido, 1, 36) || Object.keys(MODELOS).some(k => !str(c.modelos[k]))) erro();
+    const cs = new Set(s.clientes.map(x => x.id)), ss = new Set(s.servicos.map(x => x.id));
+    if (s.clientes.some(x => !str(x.nome) || !str(x.fone) || !str(x.obs))) erro();
+    if (s.servicos.some(x => !cs.has(x.clienteId) || !str(x.descricao) || !dataValida(x.data) || !Array.isArray(x.parcelas) || !x.parcelas.length || x.parcelas.some(p => !p || !str(p.id) || !cent(p.valor) || !dataValida(p.venc)))) erro();
+    if (s.pagamentos.some(x => !ss.has(x.servicoId) || !cent(x.valor) || !dataValida(x.data))) erro();
+    if (s.cobrancas.some(x => !cs.has(x.clienteId) || !dataValida(x.data) || !str(x.etapa))) erro();
+    return s;
+  }
+
+  const Core = { MODELOS, novoEstado, id, semAcento, lerDinheiro, dinheiro, hoje, maisDias, maisMeses, dataValida, dataBr, parcelar, resumoServico, resumoCliente, totais, pagar, desfazerPagamento, cobrancaDe, cobrancasDeHoje, registrarEnvio, registrarConvite, sumidos, foneCompleto, linkWhats, montar, parecidos, excluirServico, excluirCliente, lerCopia };
+  if (typeof module !== 'undefined') module.exports = Core; else raiz.Core = Core;
+})(globalThis);

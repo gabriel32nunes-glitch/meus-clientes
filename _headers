@@ -1,0 +1,7 @@
+/*
+  Cache-Control: no-cache
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: no-referrer
+  X-Robots-Tag: noindex
+  Permissions-Policy: camera=(), geolocation=(), microphone=(self)
