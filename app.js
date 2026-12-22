@@ -26,7 +26,7 @@
   // Confirmação rápida na tela, sem travar o uso.
   function comemorar(valor) {
     document.querySelectorAll('.festa').forEach(e => e.remove());
-    const e = h('div', { cls: 'festa', 'aria-hidden': 'true' }, h('div', {}, V.marca(), h('b', {}, C.dinheiro(valor)), 'recebido'));
+    const e = h('div', { cls: 'festa', 'aria-hidden': 'true' }, h('div', {}, V.recebido(), h('b', {}, C.dinheiro(valor)), 'recebido'));
     document.body.append(e); setTimeout(() => e.remove(), 1500);
   }
   function avisar(t) { $('aviso').textContent = t; clearTimeout(relogio); relogio = setTimeout(() => { $('aviso').textContent = ''; }, 4500); }

@@ -169,8 +169,11 @@ nav [aria-current=page]:not(.central) span{transform:translateY(-1px)}
 .tracado{animation:andar 1.6s linear infinite}
 .barco{animation:navegar 46s linear infinite alternate}
 .estrela{animation:piscar 3.2s ease-in-out infinite}
-#entrada .m-balao,.festa .m-balao{transform-box:fill-box;transform-origin:30% 100%;animation:pular .55s var(--mola) both}
-#entrada .m-check,.festa .m-check{stroke-dasharray:1;animation:riscar .4s .35s ease-out both}
+.festa .m-balao{transform-box:fill-box;transform-origin:30% 100%;animation:pular .55s var(--mola) both}
+#entrada .m-coroa{stroke-dasharray:1;animation:riscar .6s .15s ease-out both}
+#entrada .m-sol{transform-box:fill-box;transform-origin:50% 100%;animation:raiar .5s .5s var(--mola) both}@keyframes raiar{from{opacity:0;transform:scale(.2)}}
+#entrada .m-chao{transform-box:fill-box;transform-origin:50% 50%;animation:abrir .4s var(--suaviza) both}@keyframes abrir{from{opacity:0;transform:scaleX(.1)}}
+.festa .m-check{stroke-dasharray:1;animation:riscar .4s .35s ease-out both}
 #entrada b{animation:subir .45s .45s var(--suaviza) both}#entrada .entrada-marca>span{animation:subir .45s .6s var(--suaviza) both}
 #entrada small{animation:assinar .45s .75s var(--suaviza) backwards}@keyframes assinar{from{opacity:0;transform:translateY(12px)}}
 #entrada .astro{animation:nascer 1.5s var(--suaviza) both}

@@ -34,7 +34,9 @@
     [/^Editar|^Remarcar/, 'editar'], [/^Excluir|^Apagar/, 'lixo'], [/gasto/i, 'gasto'], [/^Orça/, 'doc'], [/isita$|^Lembrete/, 'agenda'], [/prontos$/, 'etiqueta'], [/^Baixar/, 'baixar'], [/que se repete/, 'repetir'], [/^Serviço feito/, 'martelo']];
   const icone = texto => { const r = REGRAS.find(([re]) => re.test(texto)); return r ? ic(r[1]) : null; };
 
-  const marca = () => svg(`<svg class="marca" viewBox="0 0 100 100" aria-hidden="true"><path class="m-balao" fill="#ffcf3f" d="M33 24h34a13 13 0 0 1 13 13v22a13 13 0 0 1-13 13H46L31 86V72a11 11 0 0 1-11-11V37a13 13 0 0 1 13-13Z"/><path class="m-check" fill="none" stroke="#0b4f43" stroke-width="7.500" stroke-linecap="round" stroke-linejoin="round" pathLength="1" d="m37 48 9.500 9.500L64 38.500"/></svg>`);
+  // Coroa (dono) cujas pontas são os raios do sol nascendo (dia).
+  const marca = () => svg(`<svg class="marca" viewBox="0 0 100 100" aria-hidden="true"><path class="m-coroa" fill="none" stroke="#ffcf3f" stroke-width="7.500" stroke-linecap="round" stroke-linejoin="round" pathLength="1" d="M24 60 20 37 35 47 50 25 65 47 80 37 76 60"/><path class="m-sol" fill="#ffcf3f" d="M34 64a16 16 0 0 1 32 0Z"/><path class="m-chao" stroke="#fff" stroke-width="7" stroke-linecap="round" d="M24 75h52"/></svg>`);
+  const recebido = () => svg(`<svg class="marca" viewBox="0 0 100 100" aria-hidden="true"><path class="m-balao" fill="#ffcf3f" d="M33 24h34a13 13 0 0 1 13 13v22a13 13 0 0 1-13 13H46L31 86V72a11 11 0 0 1-11-11V37a13 13 0 0 1 13-13Z"/><path class="m-check" fill="none" stroke="#0b4f43" stroke-width="7.500" stroke-linecap="round" stroke-linejoin="round" pathLength="1" d="m37 48 9.500 9.500L64 38.500"/></svg>`);
 
   /* Baía de Vitória: a Terceira Ponte e o Convento da Penha, na luz da hora. */
   const LUZ = {
@@ -88,5 +90,5 @@
     requestAnimationFrame(passo);
     setTimeout(() => { el.textContent = fmt(ate); }, dur + 300);
   }
-  raiz.Visual = { ic, icone, marca, cena, ilus, cores, calmo, contar, periodo };
+  raiz.Visual = { ic, icone, marca, recebido, cena, ilus, cores, calmo, contar, periodo };
 })(globalThis);
