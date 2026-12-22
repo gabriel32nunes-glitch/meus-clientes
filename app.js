@@ -670,7 +670,10 @@
       } catch (e) { avisar(e.message); }
       arq.value = '';
     } });
+    const temas = h('div', { cls: 'tema', role: 'group', 'aria-label': 'Aparência' }, [['auto', 'Automático', 'ajustes'], ['claro', 'Claro', 'sol'], ['escuro', 'Escuro', 'lua']].map(([k, n, i]) =>
+      h('button', { type: 'button', 'aria-pressed': String(Tema.ler() === k), onclick: ev => { Tema.mudar(k); [...temas.children].forEach(b => b.setAttribute('aria-pressed', String(b === ev.currentTarget))); } }, V.ic(i), n)));
     return [h('h1', {}, 'Ajustes'),
+      h('div', { cls: 'cartao' }, h('h2', { style: 'margin-top:0' }, 'Aparência'), temas, h('p', { cls: 'suave', style: 'margin:10px 0 0' }, 'No automático, o app segue o tema do celular.')),
       h('form', { cls: 'cartao', onsubmit: ev => {
         ev.preventDefault();
         Object.assign(c, { nome: nomeEu.value.trim(), pix: pix.value.trim(), diasAntes: +antes.value, diasDepois: +depois.value, mesesSumido: +meses.value });
