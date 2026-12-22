@@ -72,12 +72,12 @@
     const orig = String(texto).normalize('NFC').replace(/\s+/g, ' ').trim();
     let t = plano(orig);
     const pago = /\bja (?:me )?(?:pagou|pago|paga)\b(?! *(?:r\$)? *\d)/.test(t);
-    let parcelas = 1, valor = null, posValor = -1, m;
+    let parcelas = 1, valor = null, posValor = -1, fim = -1, m;
 
     m = new RegExp('\\b(?:em )?' + N + ' ?(?:x|vezes|parcelas)\\b(?: de (?:r\\$ ?)?' + VALOR + '(?! mil)(?: reais)?)?').exec(t);
     if (m && num(m[1]) >= 1) {
       parcelas = num(m[1]);
-      if (m[2]) { const v = C.lerDinheiro(m[2]); if (v) { valor = v * parcelas; posValor = m.index; } }
+      if (m[2]) { const v = C.lerDinheiro(m[2]); if (v) { valor = v * parcelas; posValor = m.index; fim = m.index + m[0].length; } }
       t = apagar(t, m);
     }
 
@@ -96,10 +96,10 @@
         let v = C.lerDinheiro(x[2]);
         if (v !== null && x[3]) v = v * 1000 + (x[4] ? Number(x[4]) * 100 : 0);
         if (v !== null && x[6]) v += Number(x[6]);
-        return { v, forte: !!(x[1] || x[3] || x[5]), pos: x.index };
+        return { v, forte: !!(x[1] || x[3] || x[5]), pos: x.index, fim: x.index + x[0].length };
       }).filter(x => x.v);
       const fortes = todos.filter(x => x.forte), usar = fortes.length ? fortes : todos;
-      if (usar.length === 1) { valor = usar[0].v; posValor = usar[0].pos; }
+      if (usar.length === 1) { valor = usar[0].v; posValor = usar[0].pos; fim = usar[0].fim; }
       else if (usar.length) posValor = usar[0].pos;
     }
     if (!chave && posValor >= 0) { const d = acharData(t.slice(posValor), hoje); if (d) venc = d.data; }
@@ -107,7 +107,7 @@
     const n = acharNome(orig, plano(orig), clientes);
     const corte = posValor >= 0 ? posValor : orig.length;
     let descricao = n ? limpar(orig.slice(0, n.ini)) || (corte > n.fim ? limpar(orig.slice(n.fim, corte)) : null) : limpar(orig.slice(0, corte));
-    return { nome: n ? n.nome : null, descricao, valor, parcelas, venc, pago };
+    return { nome: n ? n.nome : null, descricao, valor, parcelas, venc, pago, fim };
   }
   function acharHora(t) {
     const m = /\b(?:(?:as|pelas) )?(\d{1,2})(?:[:h](\d{2})| ?h(?:oras?)?)(?: (?:da|de) (manha|tarde|noite))?\b/.exec(t)
@@ -132,6 +132,36 @@
     const descricao = (n ? tirar(orig.slice(0, n.ini)) || tirar(orig.slice(n.fim)) : tirar(orig)) || 'Visita';
     return { nome: n ? n.nome : null, descricao, data: d ? d.data : null, hora: h ? h.hora : null };
   }
-  const Voz = { interpretar, interpretarVisita };
+  const semDe = x => { const y = x && x.replace(/^d[aeo]s? /i, ''); return y ? y[0].toUpperCase() + y.slice(1) : null; };
+  function interpretarOrcamento(texto, hoje, clientes = []) {
+    let orig = String(texto).normalize('NFC').replace(/\s+/g, ' ').trim();
+    const o = /\b(?:(?:fazer|faz|faca|mandar|manda) )?(?:um )?orcamento\b/.exec(plano(orig));
+    if (!o) return null;
+    orig = apagar(orig, o);
+    const q = new RegExp('\\b(?:vale|valido|valida|validade)(?: por| de)? ' + N + ' dias?\\b').exec(plano(orig));
+    if (q) orig = apagar(orig, q);
+    // interpretar() junta espaços: usa o mesmo texto para as posições baterem.
+    orig = orig.replace(/\s+/g, ' ').trim();
+    const r = interpretar(orig, hoje, clientes);
+    let resto = r.fim >= 0 ? orig.slice(r.fim) : '';
+    const p = new RegExp('\\b(?:em )?' + N + ' ?(?:x|vezes|parcelas)\\b').exec(plano(resto));
+    if (p) resto = apagar(resto, p);
+    return { nome: r.nome, descricao: semDe(r.descricao), valor: r.valor, parcelas: r.parcelas, detalhes: limpar(resto), validade: q ? C.maisDias(hoje, num(q[1])) : null };
+  }
+  function interpretarRepeticao(texto, hoje, clientes = []) {
+    let orig = String(texto).normalize('NFC').replace(/\s+/g, ' ').trim(), freq = null, inicio = null, m;
+    const achar = re => { m = re.exec(plano(orig)); if (m) orig = apagar(orig, m); return m; };
+    if (achar(new RegExp('\\b(?:toda|todo|todas as|todos os) (' + DIAS.join('|') + ')s?(?:[- ]feiras?)?\\b'))) { freq = 'semana'; inicio = acharData(m[1], hoje).data; }
+    else if (achar(/\btodo (dia \d{1,2})\b/)) { freq = 'mes'; inicio = acharData(m[1], hoje).data; }
+    if (achar(/\b(?:a )?cada (?:15|quinze) dias\b|\bde (?:15|quinze) em (?:15|quinze) dias\b|\bquinzenal(?:mente)?\b|\b(?:a )?cada (?:2|duas) semanas\b/)) freq = 'quinzena';
+    else if (achar(/\btodo mes\b|\btodos os meses\b|\bmensal(?:mente)?\b/)) freq = 'mes';
+    else if (achar(/\btoda semana\b|\btodas as semanas\b|\bsemanal(?:mente)?\b/)) freq = 'semana';
+    if (!freq) return null;
+    const h = acharHora(plano(orig)); if (h) orig = apagar(orig, h.m);
+    if (!inicio) { const d = acharData(plano(orig), hoje); if (d) { inicio = d.data; orig = apagar(orig, d.m); } }
+    const r = interpretar(orig, hoje, clientes);
+    return { nome: r.nome, descricao: r.descricao, valor: r.valor, freq, inicio, hora: h ? h.hora : null };
+  }
+  const Voz = { interpretar, interpretarVisita, interpretarOrcamento, interpretarRepeticao };
   if (typeof module !== 'undefined') module.exports = Voz; else raiz.Voz = Voz;
 })(globalThis);

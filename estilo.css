@@ -60,3 +60,5 @@ dialog h2{margin-top:0;font-size:1.2rem}
 .nota.bom{background:var(--claro)}
 .nota.sinal{background:var(--alerta-claro)}
 button:disabled{opacity:.65;cursor:default}
+.exemplos{margin:0 0 16px;padding-left:20px}
+.lista .acoes .botao.forte{flex:1}

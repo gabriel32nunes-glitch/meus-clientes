@@ -5,12 +5,14 @@
     dia: 'Oi, {nome}! Tudo bem? O valor de {valor} ({serviço}) vence hoje.\nMeu Pix: {pix}\nObrigado!',
     atrasado: 'Oi, {nome}! Tudo bem? O valor de {valor} ({serviço}) venceu em {data} e ainda consta em aberto aqui. Se já pagou, me avise, por favor.\nMeu Pix: {pix}',
     convite: 'Oi, {nome}! Tudo bem? Já faz um tempo desde o último serviço ({serviço}). Quer marcar um novo horário?',
-    caminho: 'Oi, {nome}! Estou a caminho. Até já!'
+    caminho: 'Oi, {nome}! Estou a caminho. Até já!',
+    confirmar: 'Oi, {nome}! Confirmado amanhã às {hora}? Serviço: {serviço}.',
+    orcamento: '*Orçamento*\nCliente: {nome}\nServiço: {serviço}\nValor: {valor}\nDetalhes: {detalhes}\nVálido até {validade}\nPodemos marcar?'
   };
   const novoEstado = () => ({
     versao: 1,
     config: { pix: '', diasAntes: 1, diasDepois: 3, mesesSumido: 6, avisoVoz: false, modelos: { ...MODELOS } },
-    clientes: [], servicos: [], pagamentos: [], cobrancas: [], agenda: [], gastos: [], anotacoes: []
+    clientes: [], servicos: [], pagamentos: [], cobrancas: [], agenda: [], gastos: [], anotacoes: [], orcamentos: [], repeticoes: []
   });
   let seq = 0;
   const id = () => Date.now().toString(36) + (seq++).toString(36) + Math.random().toString(36).slice(2, 7);
@@ -125,8 +127,10 @@
   const linkWhats = (fone, texto) => 'https://wa.me/' + foneCompleto(fone) + '?text=' + encodeURIComponent(texto);
   function montar(modelo, d) {
     if (!d.pix) modelo = modelo.replace(/[^.!?\n]*\{pix\}[^.!?\n]*[.!?]?/gi, '');
-    const v = { nome: d.nome, valor: dinheiro(d.valor || 0), servico: d.servico, data: d.data ? dataBr(d.data) : '', pix: d.pix };
-    return modelo.replace(/\{(nome|valor|servi[cç]o|data|pix)\}/gi, (_, k) => v[semAcento(k)]).replace(/\n{2,}/g, '\n').trim();
+    if (!d.detalhes) modelo = modelo.replace(/^.*\{detalhes\}.*\n?/gim, '');
+    if (!d.hora) modelo = modelo.replace(/\s*(?:[àa]s\s*)?\{hora\}/gi, '');
+    const v = { nome: d.nome, valor: dinheiro(d.valor || 0) + (d.parcelas > 1 ? ` em ${d.parcelas} parcelas` : ''), servico: d.servico, data: d.data ? dataBr(d.data) : '', pix: d.pix, hora: d.hora, validade: d.validade ? dataBr(d.validade) : '', detalhes: d.detalhes };
+    return modelo.replace(/\{(nome|valor|servi[cç]o|data|pix|hora|validade|detalhes)\}/gi, (_, k) => v[semAcento(k)]).replace(/\n{2,}/g, '\n').trim();
   }
 
   function parecidos(s, nome) {
@@ -142,7 +146,7 @@
   function excluirCliente(s, cid) {
     s.servicos.filter(x => x.clienteId === cid).forEach(x => excluirServico(s, x.id));
     s.cobrancas = s.cobrancas.filter(x => x.clienteId !== cid);
-    s.agenda = s.agenda.filter(x => x.clienteId !== cid);
+    for (const k of ['agenda', 'orcamentos', 'repeticoes']) s[k] = s[k].filter(x => x.clienteId !== cid);
     s.clientes = s.clientes.filter(x => x.id !== cid);
   }
 
@@ -226,13 +230,70 @@
     return { total, atrasadas: n, media: n ? Math.round(atrasos.reduce((a, b) => a + b, 0) / n) : 0, aberto, nivel: !total ? 'novo' : !n ? 'bom' : aberto || (total > 1 && n / total >= .5) ? 'sinal' : 'atencao' };
   }
 
+  /* Serviços que se repetem, rota do dia e preços de costume */
+  const FREQ = { semana: 'Toda semana', quinzena: 'A cada 15 dias', mes: 'Todo mês' };
+  const dataRep = (r, n) => r.freq === 'mes' ? maisMeses(r.inicio, n) : maisDias(r.inicio, n * (r.freq === 'semana' ? 7 : 14));
+  // Cria as visitas das próximas duas semanas. Devolve true se mudou algo.
+  function gerarVisitas(s, dia) {
+    const limite = maisDias(dia, 14), antigo = maisDias(dia, -7); let mudou = false;
+    for (const r of s.repeticoes) for (let d; (d = dataRep(r, r.n)) <= limite; r.n++) {
+      mudou = true;
+      const vid = r.id + '-' + d;
+      if (d < antigo || s.agenda.some(v => v.id === vid)) continue;
+      s.agenda.push({ id: vid, clienteId: r.clienteId, data: d, hora: r.hora, descricao: r.descricao, feito: false, inicio: null, repId: r.id, orcId: null, confirmada: false, avisada: null });
+    }
+    return mudou;
+  }
+  function encerrarRepeticao(s, rid, dia) {
+    s.agenda = s.agenda.filter(v => v.repId !== rid || v.feito || v.inicio || v.data < dia);
+    s.repeticoes = s.repeticoes.filter(r => r.id !== rid);
+  }
+  // Mantém a ordem das visitas com hora e encaixa as outras onde o desvio é menor.
+  function ordenarRota(vs, partida) {
+    const custo = l => l.reduce((a, v, i) => a + (i ? distancia(l[i - 1].ponto, v.ponto) : partida ? distancia(partida, v.ponto) : 0), 0);
+    const encaixes = (l, v) => l.concat(v).map((_, i) => [...l.slice(0, i), v, ...l.slice(i)]).map(r => ({ r, c: custo(r) })).sort((a, b) => a.c - b.c)[0];
+    let rota = vs.filter(v => v.hora).sort((a, b) => a.hora.localeCompare(b.hora));
+    const livres = vs.filter(v => !v.hora), falta = [...livres];
+    while (falta.length) {
+      const m = falta.map(v => ({ v, ...encaixes(rota, v) })).sort((a, b) => a.c - b.c)[0];
+      rota = m.r; falta.splice(falta.indexOf(m.v), 1);
+    }
+    for (let passo = 0, melhorou = true; melhorou && passo < 20; passo++) {
+      melhorou = false;
+      for (const v of livres) { const m = encaixes(rota.filter(x => x !== v), v); if (m.c < custo(rota)) { rota = m.r; melhorou = true; } }
+    }
+    return rota;
+  }
+  // O Google Maps no celular aceita três paradas antes do destino.
+  function linksRota(pontos) {
+    const l = [];
+    for (let i = 0; i < pontos.length; i += 4) {
+      const p = pontos.slice(i, i + 4).map(x => x.lat + ',' + x.lng), q = new URLSearchParams({ api: '1', travelmode: 'driving', destination: p.pop() });
+      if (p.length) q.set('waypoints', p.join('|'));
+      l.push('https://www.google.com/maps/dir/?' + q);
+    }
+    return l;
+  }
+  const chaveServico = d => semAcento(d).split(/[^a-z0-9]+/).filter(p => p && !/^(d[aeo]s?|a|o|as|os|em|n[ao]|e|para|com)$/.test(p)).sort().join(' ');
+  const mediana = l => { const o = [...l].sort((a, b) => a - b), m = o.length >> 1; return !o.length ? 0 : o.length % 2 ? o[m] : Math.round((o[m - 1] + o[m]) / 2); };
+  function costumes(s) {
+    const g = new Map();
+    for (const x of s.servicos) { const k = chaveServico(x.descricao); if (k) g.set(k, [...(g.get(k) || []), x]); }
+    return [...g].map(([chave, l]) => ({ chave, nome: l[l.length - 1].descricao, n: l.length, valor: mediana(l.map(x => x.parcelas.reduce((a, p) => a + p.valor, 0))), minutos: mediana(l.map(x => x.minutos).filter(Boolean)) })).sort((a, b) => b.n - a.n);
+  }
+  function costume(s, descricao) {
+    const k = chaveServico(descricao), x = k && costumes(s).find(c => c.chave === k);
+    if (!x) return null;
+    const { chave, ...r } = x; return r;
+  }
+
   // Completa dados salvos por versões anteriores.
   function atualizar(s) {
-    for (const k of ['agenda', 'gastos', 'anotacoes']) if (s[k] === undefined) s[k] = [];
+    for (const k of ['agenda', 'gastos', 'anotacoes', 'orcamentos', 'repeticoes']) if (s[k] === undefined) s[k] = [];
     if (s.config && s.config.modelos) s.config.modelos = { ...MODELOS, ...s.config.modelos };
     if (Array.isArray(s.clientes)) for (const c of s.clientes) if (c) { if (c.endereco === undefined) c.endereco = ''; if (c.coord === undefined) c.coord = null; }
     if (Array.isArray(s.servicos)) for (const x of s.servicos) if (x && x.minutos === undefined) x.minutos = 0;
-    if (Array.isArray(s.agenda)) for (const v of s.agenda) if (v && v.inicio === undefined) v.inicio = null;
+    if (Array.isArray(s.agenda)) for (const v of s.agenda) if (v) for (const [k, p] of [['inicio', null], ['repId', null], ['orcId', null], ['confirmada', false], ['avisada', null]]) if (v[k] === undefined) v[k] = p;
     return s;
   }
 
@@ -242,7 +303,7 @@
     if (s && typeof s === 'object') atualizar(s);
     const str = x => typeof x === 'string', cent = x => Number.isSafeInteger(x) && x >= 0;
     if (!s || s.versao !== 1 || !s.config || !s.config.modelos) erro();
-    for (const k of ['clientes', 'servicos', 'pagamentos', 'cobrancas', 'agenda', 'gastos', 'anotacoes']) if (!Array.isArray(s[k]) || s[k].some(x => !x || !str(x.id))) erro();
+    for (const k of ['clientes', 'servicos', 'pagamentos', 'cobrancas', 'agenda', 'gastos', 'anotacoes', 'orcamentos', 'repeticoes']) if (!Array.isArray(s[k]) || s[k].some(x => !x || !str(x.id))) erro();
     const c = s.config, num = (x, a, b) => Number.isInteger(x) && x >= a && x <= b;
     if (!str(c.pix) || !num(c.diasAntes, 0, 30) || !num(c.diasDepois, 1, 90) || !num(c.mesesSumido, 1, 36) || Object.keys(MODELOS).some(k => !str(c.modelos[k]))) erro();
     const cs = new Set(s.clientes.map(x => x.id)), ss = new Set(s.servicos.map(x => x.id));
@@ -251,11 +312,15 @@
     if (s.pagamentos.some(x => !ss.has(x.servicoId) || !cent(x.valor) || !dataValida(x.data))) erro();
     if (s.cobrancas.some(x => !cs.has(x.clienteId) || !dataValida(x.data) || !str(x.etapa))) erro();
     if (s.agenda.some(x => !cs.has(x.clienteId) || !dataValida(x.data) || !/^(|([01]\d|2[0-3]):[0-5]\d)$/.test(x.hora) || !str(x.descricao) || typeof x.feito !== 'boolean' || (x.inicio !== null && !cent(x.inicio)))) erro();
+    const hora = x => /^(|([01]\d|2[0-3]):[0-5]\d)$/.test(x), idOuNada = x => x === null || str(x);
+    if (s.agenda.some(x => !idOuNada(x.repId) || !idOuNada(x.orcId) || typeof x.confirmada !== 'boolean' || (x.avisada !== null && !dataValida(x.avisada)))) erro();
+    if (s.repeticoes.some(x => !cs.has(x.clienteId) || !str(x.descricao) || !cent(x.valor) || !hora(x.hora) || !FREQ[x.freq] || !dataValida(x.inicio) || !cent(x.n))) erro();
+    if (s.orcamentos.some(x => !cs.has(x.clienteId) || !str(x.descricao) || !str(x.detalhes) || !cent(x.valor) || !Number.isInteger(x.parcelas) || x.parcelas < 1 || x.parcelas > 60 || !dataValida(x.criado) || !dataValida(x.validade) || !['aberto', 'aprovado', 'recusado'].includes(x.status) || (x.enviado !== null && !dataValida(x.enviado)))) erro();
     if (s.gastos.some(x => (x.servicoId !== null && !ss.has(x.servicoId)) || !str(x.descricao) || !cent(x.valor) || !dataValida(x.data))) erro();
     if (s.anotacoes.some(x => !str(x.texto) || !dataValida(x.data))) erro();
     return s;
   }
 
-  const Core = { MODELOS, novoEstado, id, semAcento, lerDinheiro, dinheiro, hoje, maisDias, maisMeses, dataValida, dataBr, parcelar, resumoServico, resumoCliente, totais, pagar, desfazerPagamento, cobrancaDe, cobrancasDeHoje, registrarEnvio, registrarConvite, sumidos, foneCompleto, linkWhats, montar, parecidos, excluirServico, excluirCliente, lerCopia, lerCoord, rotas, visitas, resumoMes, linkCalendario, distancia, textoDistancia, perto, ganhoHora, rankingHora, mediaHora, textoTempo, historico };
+  const Core = { MODELOS, novoEstado, id, semAcento, lerDinheiro, dinheiro, hoje, maisDias, maisMeses, dataValida, dataBr, parcelar, resumoServico, resumoCliente, totais, pagar, desfazerPagamento, cobrancaDe, cobrancasDeHoje, registrarEnvio, registrarConvite, sumidos, foneCompleto, linkWhats, montar, parecidos, excluirServico, excluirCliente, lerCopia, lerCoord, rotas, visitas, resumoMes, linkCalendario, distancia, textoDistancia, perto, ganhoHora, rankingHora, mediaHora, textoTempo, historico, FREQ, dataRep, gerarVisitas, encerrarRepeticao, ordenarRota, linksRota, costumes, costume };
   if (typeof module !== 'undefined') module.exports = Core; else raiz.Core = Core;
 })(globalThis);

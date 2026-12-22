@@ -84,6 +84,7 @@
 
   /* ---------- Início ---------- */
   function telaInicio() {
+    const orcs = estado.orcamentos.filter(o => o.status === 'aberto');
     const vis = C.visitas(estado).filter(v => v.data === C.hoje()), mes = C.resumoMes(estado, C.hoje().slice(0, 7));
     const dia = C.hoje(), t = C.totais(estado, dia), cob = C.cobrancasDeHoje(estado, dia), sum = C.sumidos(estado, dia);
     return [
@@ -92,15 +93,17 @@
       estado.clientes.some(c => c.coord) ? bt('Quem está perto de mim?', verPerto, 'largo') : null,
       estado.anotacoes.length ? [h('h2', {}, 'Para organizar'), h('ul', { cls: 'lista' }, estado.anotacoes.map(a => h('li', {}, h('div', { style: 'white-space:pre-wrap;overflow-wrap:anywhere' }, a.texto), h('div', { cls: 'suave' }, C.dataBr(a.data)),
         h('div', { cls: 'acoes' }, bt('Apagar', () => confirmar('Apagar anotação?', a.texto, 'Apagar anotação', () => { apagarNota(a.id); salvar(); desenhar(); })), bt('Organizar', () => entender(a.texto, a.id), 'forte')))))] : null,
-      vis.length ? [h('h2', {}, 'Visitas de hoje'), listaVisitas(vis)] : null,
+      vis.length ? [h('h2', {}, 'Visitas de hoje'), vis.length > 1 ? h('div', { style: 'margin-bottom:8px' }, bt('Montar rota de hoje', verRota, 'largo')) : null, listaVisitas(vis)] : null,
+      secaoAmanha(),
       h('h2', {}, 'Cobrar hoje' + (cob.length ? ` (${cob.length})` : '')),
       cob.length ? h('ul', { cls: 'lista' }, cob.map(c => h('li', {},
         h('div', { cls: 'linha' }, h('div', {}, h('b', {}, cliente(c.clienteId).nome), h('div', { cls: 'suave' }, servico(c.servicoId).descricao), selo(c.venc < dia ? 'atrasado' : c.venc === dia ? 'hoje' : 'vencer', c.venc)), h('b', {}, C.dinheiro(c.valor))),
         h('div', { cls: 'acoes' }, bt('Já pagou', () => receber(c.servicoId, c.valor)), bt('Cobrar no WhatsApp', () => cobrar(c), 'forte')))))
         : h('div', { cls: 'vazio' }, estado.servicos.length ? 'Nenhuma cobrança para hoje.' : 'Cadastre um serviço e as cobranças aparecem aqui no dia certo.'),
+      orcs.length ? [h('h2', {}, `Orçamentos em aberto (${orcs.length})`), listaOrcamentos(orcs)] : null,
       h('h2', {}, 'Este mês'),
       h('div', { cls: 'cartao' }, h('div', { cls: 'linha' }, h('span', {}, 'Recebeu'), h('span', {}, C.dinheiro(mes.recebido))), h('div', { cls: 'linha' }, h('span', {}, 'Gastou'), h('span', {}, C.dinheiro(mes.gasto))), h('div', { cls: 'linha' }, h('b', {}, 'Sobrou'), h('b', {}, C.dinheiro(mes.sobrou))),
-        h('div', { cls: 'acoes' }, bt('Ganho por hora', () => ir('hora')), bt('Ver gastos', () => ir('gastos')), bt('Anotar gasto', () => formGasto(null)))),
+        h('div', { cls: 'acoes' }, bt('Ganho por hora', () => ir('hora')), bt('Meus serviços prontos', () => ir('precos')), bt('Ver gastos', () => ir('gastos')), bt('Anotar gasto', () => formGasto(null)))),
       sum.length ? [h('h2', {}, 'Clientes sumidos'), h('ul', { cls: 'lista' }, sum.map(({ cliente: c, ultimo }) => h('li', {},
         h('b', {}, c.nome), h('div', { cls: 'suave' }, `Último serviço: ${ultimo.descricao}, em ${C.dataBr(ultimo.data)}`),
         h('div', { cls: 'acoes' }, bt('Chamar no WhatsApp', () => convidar(c, ultimo), 'forte')))))] : null
@@ -166,15 +169,18 @@
   }
   function terminar(v) {
     const c = cliente(v.clienteId), min = v.inicio ? Math.max(1, Math.round((Date.now() - v.inicio) / 6e4)) : 0, tempo = campoTempo(min);
-    const destino = h('select', {}, h('option', { value: 'novo' }, 'Cobrar um serviço novo'),
+    const rep = estado.repeticoes.find(r => r.id === v.repId), orc = estado.orcamentos.find(o => o.id === v.orcId);
+    const destino = h('select', {}, rep ? h('option', { value: 'rep' }, `Cobrar ${C.dinheiro(rep.valor)}, vence hoje`) : null, h('option', { value: 'novo' }, orc ? `Cobrar o orçamento: ${C.dinheiro(orc.valor)}` : rep ? 'Cobrar outro valor ou prazo' : 'Cobrar um serviço novo'),
       estado.servicos.filter(s => s.clienteId === c.id).sort((a, b) => b.data.localeCompare(a.data)).map(s => h('option', { value: s.id }, `Somar o tempo em: ${s.descricao} (${C.dataBr(s.data)})`)), h('option', { value: 'nada' }, 'Só concluir, sem guardar o tempo'));
     const erro = h('p', { cls: 'erro', role: 'alert' });
     abrir('Concluir visita', h('p', {}, `${c.nome}: ${v.descricao}`), min > 720 ? h('p', { cls: 'nota atencao' }, 'Passou de 12 horas desde que você chegou. Confira o tempo.') : null,
       tempo.el, h('label', {}, 'O que fazer agora', destino), erro, h('div', { cls: 'acoes' }, bt('Cancelar', fechar), bt('Concluir', () => {
         const m = tempo.ler(); if (m === null) { erro.textContent = 'Confira o tempo.'; return; }
         fechar();
-        if (destino.value === 'novo') return ir('form', { dados: { nome: c.nome, clienteId: c.id, descricao: v.descricao, minutos: m }, visitaId: v.id });
-        v.feito = true; if (destino.value !== 'nada') servico(destino.value).minutos += m;
+        if (destino.value === 'novo') return ir('form', { dados: { nome: c.nome, clienteId: c.id, descricao: v.descricao, minutos: m, valor: orc ? orc.valor : rep ? rep.valor : null, parcelas: orc ? orc.parcelas : 1 }, visitaId: v.id });
+        v.feito = true;
+        if (destino.value === 'rep') estado.servicos.push({ id: C.id(), clienteId: c.id, descricao: v.descricao, data: C.hoje(), minutos: m, parcelas: C.parcelar(rep.valor, 1, C.hoje()) });
+        else if (destino.value !== 'nada') servico(destino.value).minutos += m;
         if (salvar()) avisar('Visita concluída.'); depoisDaVisita(c.id);
       }, 'forte')));
   }
@@ -186,50 +192,182 @@
     const r = C.rotas(c);
     return r && h('div', { cls: 'acoes' }, externo('Google Maps', r.maps), r.waze ? externo('Waze', r.waze) : null);
   }
+  const horaVisita = v => v.hora || 'Sem hora';
   function listaVisitas(vs) {
     const dia = C.hoje();
     return h('ul', { cls: 'lista' }, vs.map(v => {
-      const c = cliente(v.clienteId), quando = v.data === dia ? 'Hoje' : v.data === C.maisDias(dia, 1) ? 'Amanhã' : C.dataBr(v.data);
-      return h('li', {}, h('div', { cls: 'linha' }, h('div', {}, h('b', {}, c.nome), h('div', { cls: 'suave' }, v.descricao)), h('div', {}, h('b', {}, v.hora || 'Sem hora'), h('div', { cls: v.data < dia ? 'selo atrasado' : 'suave' }, quando))),
+      const c = cliente(v.clienteId), quando = v.data === dia ? 'Hoje' : v.data === C.maisDias(dia, 1) ? 'Amanhã' : C.dataBr(v.data), rep = estado.repeticoes.find(r => r.id === v.repId);
+      return h('li', {}, h('div', { cls: 'linha' }, h('div', {}, h('b', {}, c.nome), h('div', { cls: 'suave' }, v.descricao + (rep ? `. ${C.FREQ[rep.freq]}` : '')), v.confirmada ? h('span', { cls: 'selo pago' }, 'Confirmada') : null), h('div', {}, h('b', {}, horaVisita(v)), h('div', { cls: v.data < dia ? 'selo atrasado' : 'suave' }, quando))),
         rotas(c) || h('div', { cls: 'acoes' }, bt('Adicionar localização', () => formCliente(c))),
-        h('div', { cls: 'acoes' }, bt('Estou a caminho', () => enviar(c, C.montar(estado.config.modelos.caminho, { nome: c.nome.split(' ')[0], servico: v.descricao, data: v.data, pix: estado.config.pix }))),
+        h('div', { cls: 'acoes' }, bt('Estou a caminho', () => enviar(c, C.montar(estado.config.modelos.caminho, { nome: c.nome.split(' ')[0], servico: v.descricao, data: v.data, hora: v.hora, pix: estado.config.pix }))),
           v.inicio ? bt('Terminei', () => terminar(v), 'forte') : bt('Cheguei', () => cheguei(v), 'forte')),
         v.inicio ? h('p', { cls: 'selo pago', style: 'margin:8px 0 0' }, 'Em andamento desde ' + new Date(v.inicio).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })) : null,
-        h('div', { cls: 'acoes' }, v.inicio ? bt('Zerar tempo', () => confirmar('Zerar o tempo?', 'A contagem desta visita será apagada.', 'Zerar tempo', () => { v.inicio = null; salvar(); desenhar(); }), 'link') : bt('Concluir', () => terminar(v), 'link'), externo('Lembrete no Google Agenda', C.linkCalendario(v, c), 'link'), bt('Editar', () => ir('visita', { visitaId: v.id }), 'link'),
-          bt('Excluir', () => confirmar('Excluir visita?', `${c.nome}, ${C.dataBr(v.data)}.`, 'Excluir visita', () => { estado.agenda = estado.agenda.filter(x => x.id !== v.id); salvar(); desenhar(); }), 'link perigo')));
+        h('div', { cls: 'acoes' }, v.inicio ? bt('Zerar tempo', () => confirmar('Zerar o tempo?', 'A contagem desta visita será apagada.', 'Zerar tempo', () => { v.inicio = null; salvar(); desenhar(); }), 'link') : bt('Concluir', () => terminar(v), 'link'), externo('Lembrete no Google Agenda', C.linkCalendario(v, c), 'link'), bt(rep ? 'Remarcar' : 'Editar', () => ir('visita', { visitaId: v.id }), 'link'),
+          bt(rep ? 'Pular esta vez' : 'Excluir', () => confirmar(rep ? 'Pular esta vez?' : 'Excluir visita?', `${c.nome}, ${C.dataBr(v.data)}.${rep ? ' As próximas continuam.' : ''}`, rep ? 'Pular' : 'Excluir visita', () => { estado.agenda = estado.agenda.filter(x => x.id !== v.id); salvar(); desenhar(); }), 'link perigo')));
     }));
   }
   function telaAgenda() {
-    const dia = C.hoje(), vs = C.visitas(estado), grupo = (t, l) => l.length ? [h('h2', {}, t), listaVisitas(l)] : null;
+    const dia = C.hoje(), vs = C.visitas(estado), grupo = (t, l) => l.length ? [h('h2', {}, t), listaVisitas(l)] : null, deHoje = vs.filter(v => v.data === dia);
     return [h('div', { cls: 'linha' }, h('h1', {}, 'Agenda'), bt('Nova visita', () => ir('visita', { dados: {} }))),
-      vs.length ? [grupo('Não concluídas', vs.filter(v => v.data < dia)), grupo('Hoje', vs.filter(v => v.data === dia)), grupo('Próximas', vs.filter(v => v.data > dia))]
-        : h('div', { cls: 'vazio' }, 'Nenhuma visita marcada. Em Novo, diga: "Visitar a Carla amanhã às 14h".')];
+      deHoje.length > 1 ? bt('Montar rota de hoje', verRota, 'largo') : null,
+      vs.length ? [grupo('Não concluídas', vs.filter(v => v.data < dia)), grupo('Hoje', deHoje), grupo('Próximas', vs.filter(v => v.data > dia))]
+        : h('div', { cls: 'vazio' }, 'Nenhuma visita marcada. Em Novo, diga: "Visitar a Carla amanhã às 14h".'),
+      h('div', { cls: 'linha' }, h('h2', {}, 'Serviços que se repetem'), h('div', { style: 'padding-top:16px' }, bt('Nova repetição', () => ir('repeticao', { dados: {} }), 'link'))),
+      estado.repeticoes.length ? h('ul', { cls: 'lista' }, estado.repeticoes.map(r => h('li', {}, h('div', { cls: 'linha' }, h('div', {}, h('b', {}, cliente(r.clienteId).nome), h('div', { cls: 'suave' }, `${r.descricao}. ${textoRep(r)}`)), h('b', {}, C.dinheiro(r.valor))),
+        h('div', { cls: 'acoes' }, bt('Editar', () => ir('repeticao', { repId: r.id }), 'link'), bt('Encerrar', () => confirmar('Encerrar repetição?', `As próximas visitas de ${cliente(r.clienteId).nome} para este serviço saem da agenda. O que já foi feito continua.`, 'Encerrar', () => { C.encerrarRepeticao(estado, r.id, C.hoje()); salvar(); desenhar(); }), 'link perigo')))))
+        : h('div', { cls: 'vazio' }, 'Diga em Novo: "Faxina na Ana toda terça às 8h, 150". As visitas aparecem sozinhas.')];
   }
-  function telaVisita() {
-    const v = ver.visitaId && estado.agenda.find(x => x.id === ver.visitaId), d = v || ver.dados;
+  const DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+  function textoRep(r) {
+    return C.FREQ[r.freq] + (r.freq === 'mes' ? ', dia ' + Number(r.inicio.slice(8)) : ', ' + DIAS[new Date(r.inicio + 'T00:00:00Z').getUTCDay()]) + (r.hora ? ' às ' + r.hora : '');
+  }
+  // Campo de cliente usado nas telas de visita, orçamento e repetição.
+  function escolherCliente(d) {
     const ps = d.nome ? C.parecidos(estado, d.nome) : [];
     const quem = h('select', {}, h('option', { value: '' }, 'Escolha'), h('option', { value: 'novo' }, 'Cliente novo'), [...estado.clientes].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map(c => h('option', { value: c.id }, c.nome)));
     quem.value = d.clienteId || (ps.length === 1 ? ps[0].id : d.nome && !ps.length ? 'novo' : '');
     const nome = h('input', { value: d.nome || '', maxlength: 80, autocomplete: 'off' }), nomeL = h('label', {}, 'Nome do cliente novo', nome);
     const mostrar = () => { nomeL.hidden = quem.value !== 'novo'; };
     quem.addEventListener('change', mostrar); mostrar();
-    const desc = h('input', { value: d.descricao || '', maxlength: 120, placeholder: 'Visita' });
+    return { el: [h('label', {}, 'Cliente', quem), nomeL],
+      falta: () => !quem.value ? 'Escolha o cliente.' : quem.value === 'novo' && !nome.value.trim() ? 'Digite o nome do cliente.' : '',
+      pegar: () => { if (quem.value !== 'novo') return quem.value; const id = C.id(); estado.clientes.push({ id, nome: nome.value.trim(), fone: '', obs: '', endereco: '', coord: null }); return id; } };
+  }
+  // Mostra o preço que a pessoa costuma cobrar por aquele serviço.
+  function dicaPreco(desc, valor) {
+    const el = h('div'), lista = h('datalist', { id: 'servicos-prontos' }, C.costumes(estado).slice(0, 30).map(x => h('option', { value: x.nome })));
+    desc.setAttribute('list', 'servicos-prontos');
+    const pintar = () => {
+      const x = C.costume(estado, desc.value);
+      el.replaceChildren(...(x ? [h('div', { cls: 'nota bom', style: 'margin-bottom:14px' }, `Você costuma cobrar ${C.dinheiro(x.valor)}${x.minutos ? ` e levar ${C.textoTempo(x.minutos)}` : ''}. Feito ${x.n} ${x.n === 1 ? 'vez' : 'vezes'}.`,
+        C.lerDinheiro(valor.value) === x.valor ? null : h('div', {}, bt('Usar ' + C.dinheiro(x.valor), () => { valor.value = (x.valor / 100).toFixed(2).replace('.', ','); valor.dispatchEvent(new Event('input')); pintar(); }, 'link')))] : []).filter(Boolean));
+    };
+    desc.addEventListener('input', pintar); pintar();
+    return [lista, el];
+  }
+  function telaRepeticao() {
+    const r = estado.repeticoes.find(x => x.id === ver.repId), dia = C.hoje();
+    const prox = r && (C.visitas(estado).find(v => v.repId === r.id && v.data >= dia && !v.inicio) || { data: C.dataRep(r, r.n) }).data;
+    const d = r ? { ...r, inicio: prox } : ver.dados, q = escolherCliente(d);
+    const desc = h('input', { value: d.descricao || '', maxlength: 120 }), valor = h('input', { inputmode: 'decimal', value: d.valor ? (d.valor / 100).toFixed(2).replace('.', ',') : '' });
+    const freq = h('select', {}, Object.entries(C.FREQ).map(([k, t]) => h('option', { value: k }, t))); freq.value = d.freq || 'semana';
+    const inicio = h('input', { type: 'date', value: d.inicio || '', min: dia }), hora = h('input', { type: 'time', value: d.hora || '' }), erro = h('p', { cls: 'erro', role: 'alert' });
+    return [h('h1', {}, r ? 'Editar repetição' : ver.frase ? 'Confira antes de salvar' : 'Serviço que se repete'), ver.frase ? h('p', { cls: 'balao' }, ver.frase) : null,
+      h('form', { cls: 'cartao', novalidate: true, onsubmit: ev => {
+        ev.preventDefault();
+        const v = C.lerDinheiro(valor.value);
+        const f = q.falta() || (!desc.value.trim() ? 'Diga qual é o serviço.' : !v ? 'Confira o valor de cada vez. Exemplo: 150,00.' : !C.dataValida(inicio.value) || inicio.value < dia ? 'Escolha a próxima data, de hoje em diante.' : '');
+        if (f) { erro.textContent = f; return; }
+        const x = { clienteId: q.pegar(), descricao: desc.value.trim(), valor: v, freq: freq.value, inicio: inicio.value, hora: hora.value.slice(0, 5), n: 0 };
+        if (r) C.encerrarRepeticao(estado, r.id, dia);
+        estado.repeticoes.push({ id: C.id(), ...x });
+        if (ver.notaId) apagarNota(ver.notaId);
+        C.gerarVisitas(estado, dia);
+        if (salvar()) avisar('Repetição salva. As visitas já estão na agenda.');
+        ir('agenda');
+      } }, q.el, h('label', {}, 'Serviço', desc), h('label', {}, 'Valor de cada vez (R$)', valor), dicaPreco(desc, valor), h('label', {}, 'Repete', freq), h('div', { cls: 'dupla' }, h('label', {}, 'Próxima data', inicio), h('label', {}, 'Hora', hora)),
+      h('p', { cls: 'suave' }, 'A agenda mostra as próximas duas semanas. A cobrança é criada quando você conclui cada visita.'), erro,
+      h('div', { cls: 'acoes' }, bt('Cancelar', () => ir('agenda')), h('button', { cls: 'forte' }, 'Salvar repetição')))];
+  }
+
+  /* ---------- Orçamentos ---------- */
+  function textoOrcamento(o) {
+    return C.montar(estado.config.modelos.orcamento, { nome: cliente(o.clienteId).nome, servico: o.descricao, valor: o.valor, parcelas: o.parcelas, validade: o.validade, detalhes: o.detalhes, pix: estado.config.pix });
+  }
+  function listaOrcamentos(l) {
+    const dia = C.hoje(), N = { aprovado: 'Aprovado', recusado: 'Não fechou' };
+    return h('ul', { cls: 'lista' }, l.map(o => {
+      const c = cliente(o.clienteId), aberto = o.status === 'aberto';
+      return h('li', {}, h('div', { cls: 'linha' }, h('div', {}, h('b', {}, c.nome), h('div', { cls: 'suave' }, o.descricao)), h('b', {}, C.dinheiro(o.valor))),
+        h('span', { cls: 'selo ' + (o.status === 'aprovado' ? 'pago' : aberto && o.validade < dia ? 'atrasado' : '') }, aberto ? (o.validade < dia ? 'Venceu em ' : 'Válido até ') + C.dataBr(o.validade) + (o.enviado ? '. Enviado em ' + C.dataBr(o.enviado) : '. Ainda não enviado') : N[o.status]),
+        aberto ? h('div', { cls: 'acoes' }, bt('Aprovou', () => aprovar(o)), bt(o.enviado ? 'Enviar de novo' : 'Enviar no WhatsApp', () => enviar(c, textoOrcamento(o), () => { o.enviado = C.hoje(); }), 'forte')) : null,
+        h('div', { cls: 'acoes' }, aberto ? [bt('Editar', () => ir('orcamento', { orcId: o.id }), 'link'), bt('Não fechou', () => { o.status = 'recusado'; salvar(); desenhar(); avisar('Guardado na ficha do cliente.'); }, 'link')] : o.status === 'recusado' ? bt('Reabrir', () => { o.status = 'aberto'; salvar(); desenhar(); }, 'link') : null,
+          bt('Excluir', () => confirmar('Excluir orçamento?', `${c.nome}: ${o.descricao}.`, 'Excluir orçamento', () => { estado.orcamentos = estado.orcamentos.filter(x => x.id !== o.id); salvar(); desenhar(); }), 'link perigo')));
+    }));
+  }
+  function aprovar(o) {
+    const c = cliente(o.clienteId);
+    abrir('Orçamento aprovado', h('p', {}, `${c.nome}: ${o.descricao}, ${C.dinheiro(o.valor)}.`), h('div', { cls: 'acoes' },
+      bt('Já fiz, cobrar agora', () => { fechar(); ir('form', { dados: { nome: c.nome, clienteId: c.id, descricao: o.descricao, valor: o.valor, parcelas: o.parcelas }, orcId: o.id }); }),
+      bt('Marcar visita', () => { fechar(); ir('visita', { dados: { clienteId: c.id, descricao: o.descricao }, orcId: o.id }); }, 'forte')));
+  }
+  function telaOrcamento() {
+    const o = estado.orcamentos.find(x => x.id === ver.orcId), d = o || ver.dados, q = escolherCliente(d), dia = C.hoje();
+    const desc = h('input', { value: d.descricao || '', maxlength: 200 }), valor = h('input', { inputmode: 'decimal', value: d.valor ? (d.valor / 100).toFixed(2).replace('.', ',') : '' });
+    const n = h('input', { type: 'number', min: 1, max: 60, value: d.parcelas || 1 }), det = h('textarea', { value: d.detalhes || '', maxlength: 500, placeholder: 'Material incluso, prazo, garantia...' });
+    const val = h('input', { type: 'date', value: d.validade || C.maisDias(dia, 7) }), erro = h('p', { cls: 'erro', role: 'alert' });
+    const gravar = mandar => {
+      const v = C.lerDinheiro(valor.value), p = Number(n.value);
+      const f = q.falta() || (!desc.value.trim() ? 'Diga qual é o serviço.' : !v ? 'Confira o valor. Exemplo: 580,00.' : !Number.isInteger(p) || p < 1 || p > 60 ? 'Confira o número de parcelas (de 1 a 60).' : !C.dataValida(val.value) || val.value < dia ? 'A validade precisa ser de hoje em diante.' : '');
+      if (f) { erro.textContent = f; return; }
+      const x = { clienteId: q.pegar(), descricao: desc.value.trim(), valor: v, parcelas: p, detalhes: det.value.trim(), validade: val.value };
+      let alvo = o;
+      if (o) Object.assign(o, x); else estado.orcamentos.unshift(alvo = { id: C.id(), criado: dia, status: 'aberto', enviado: null, ...x });
+      if (ver.notaId) apagarNota(ver.notaId);
+      if (salvar()) avisar('Orçamento salvo.');
+      ir('cliente', { id: alvo.clienteId });
+      if (mandar) enviar(cliente(alvo.clienteId), textoOrcamento(alvo), () => { alvo.enviado = C.hoje(); });
+    };
+    return [h('h1', {}, o ? 'Editar orçamento' : ver.frase ? 'Confira antes de enviar' : 'Novo orçamento'), ver.frase ? h('p', { cls: 'balao' }, ver.frase) : null,
+      h('form', { cls: 'cartao', novalidate: true, onsubmit: ev => { ev.preventDefault(); gravar(true); } }, q.el, h('label', {}, 'Serviço', desc),
+        h('div', { cls: 'dupla' }, h('label', {}, 'Valor total (R$)', valor), h('label', {}, 'Parcelas', n)), dicaPreco(desc, valor), h('label', {}, 'Detalhes', det), h('label', {}, 'Válido até', val), erro,
+        h('div', { cls: 'acoes' }, bt('Só salvar', () => gravar(false)), h('button', { cls: 'forte' }, 'Salvar e enviar')))];
+  }
+
+  /* ---------- Confirmar amanhã e rota do dia ---------- */
+  function secaoAmanha() {
+    const l = C.visitas(estado).filter(v => v.data === C.maisDias(C.hoje(), 1));
+    if (!l.length) return null;
+    const ok = l.filter(v => v.confirmada).length;
+    return [h('h2', {}, `Confirmar amanhã (${ok} de ${l.length})`), h('ul', { cls: 'lista' }, l.map(v => {
+      const c = cliente(v.clienteId);
+      return h('li', {}, h('div', { cls: 'linha' }, h('div', {}, h('b', {}, c.nome), h('div', { cls: 'suave' }, v.descricao), v.confirmada ? h('span', { cls: 'selo pago' }, 'Confirmada') : v.avisada ? h('span', { cls: 'selo hoje' }, 'Esperando resposta') : null), h('b', {}, horaVisita(v))),
+        v.confirmada ? null : h('div', { cls: 'acoes' }, bt('Confirmou', () => { v.confirmada = true; salvar(); desenhar(); }), v.avisada ? bt('Não pode, remarcar', () => ir('visita', { visitaId: v.id })) : null,
+          bt(v.avisada ? 'Perguntar de novo' : 'Perguntar no WhatsApp', () => enviar(c, C.montar(estado.config.modelos.confirmar, { nome: c.nome.split(' ')[0], servico: v.descricao, data: v.data, hora: v.hora, pix: estado.config.pix }), () => { v.avisada = C.hoje(); }), v.avisada ? '' : 'forte')));
+    }))];
+  }
+  function verRota(ev) {
+    const b = ev.currentTarget; b.disabled = true; b.textContent = 'Procurando sua localização...';
+    ondeEstou(partida => { if (b.isConnected) ir('rota', { partida }); }, m => { if (b.isConnected) { ir('rota', {}); avisar(m + ' Montei a rota sem o ponto de partida.'); } });
+  }
+  function telaRota() {
+    const vs = C.visitas(estado).filter(v => v.data === C.hoje() && !v.inicio), com = vs.filter(v => cliente(v.clienteId).coord), sem = vs.filter(v => !cliente(v.clienteId).coord);
+    const r = C.ordenarRota(com.map(v => ({ v, hora: v.hora, ponto: cliente(v.clienteId).coord })), ver.partida), links = C.linksRota(r.map(x => x.ponto));
+    return [bt('Voltar para a agenda', () => ir('agenda'), 'link'), h('h1', {}, 'Rota de hoje'),
+      r.length ? [h('p', { cls: 'suave' }, 'As visitas com hora ficam em ordem. As outras entram onde o desvio é menor. O app não calcula trânsito: confira se dá tempo.'),
+        h('ol', { cls: 'lista' }, r.map((x, i) => h('li', { cls: 'linha' }, h('div', {}, h('b', {}, `${i + 1}. ${cliente(x.v.clienteId).nome}`), h('div', { cls: 'suave' }, x.v.descricao)), h('div', {}, horaVisita(x.v), h('div', { cls: 'suave' }, i || ver.partida ? C.textoDistancia(C.distancia(i ? r[i - 1].ponto : ver.partida, x.ponto)) : ''))))),
+        h('div', { cls: 'acoes' }, links.map((u, i) => externo(links.length > 1 ? `Abrir parte ${i + 1} no Google Maps` : 'Abrir no Google Maps', u, 'forte'))),
+        links.length > 1 ? h('p', { cls: 'suave', style: 'margin-top:12px' }, 'O Google Maps no celular aceita até 4 paradas por vez. Abra a próxima parte quando acabar a anterior.') : null]
+        : h('div', { cls: 'vazio' }, 'Nenhuma visita de hoje tem ponto no mapa.'),
+      sem.length ? [h('h2', {}, 'Fora da rota, sem ponto no mapa'), h('ul', { cls: 'lista' }, sem.map(v => h('li', { cls: 'linha' }, h('div', {}, h('b', {}, cliente(v.clienteId).nome), h('div', { cls: 'suave' }, horaVisita(v))), bt('Adicionar', () => formCliente(cliente(v.clienteId))))))] : null];
+  }
+  function telaPrecos() {
+    const l = C.costumes(estado);
+    return [bt('Voltar para o início', () => ir('inicio'), 'link'), h('h1', {}, 'Meus serviços prontos'), h('p', { cls: 'suave' }, 'O app aprende com o que você registra. Ao lançar um serviço com o mesmo nome, ele sugere o valor de costume.'),
+      l.length ? h('ul', { cls: 'lista' }, l.map(x => h('li', {}, h('div', { cls: 'linha' }, h('div', {}, h('b', {}, x.nome), h('div', { cls: 'suave' }, `Feito ${x.n} ${x.n === 1 ? 'vez' : 'vezes'}${x.minutos ? ', leva ' + C.textoTempo(x.minutos) : ''}`)), h('b', {}, C.dinheiro(x.valor))),
+        h('div', { cls: 'acoes' }, bt('Orçar', () => ir('orcamento', { dados: { descricao: x.nome, valor: x.valor } })), bt('Lançar serviço', () => ir('form', { dados: { descricao: x.nome, valor: x.valor } })))))) : h('div', { cls: 'vazio' }, 'Nenhum serviço registrado ainda.')];
+  }
+  function telaVisita() {
+    const v = ver.visitaId && estado.agenda.find(x => x.id === ver.visitaId), d = v || ver.dados, q = escolherCliente(d);
+    const desc = h('input', { value: d.descricao || '', maxlength: 200, placeholder: 'Visita' });
     const data = h('input', { type: 'date', value: d.data || '' }), hora = h('input', { type: 'time', value: d.hora || '' });
     const erro = h('p', { cls: 'erro', role: 'alert' });
     return [h('h1', {}, v ? 'Editar visita' : ver.frase ? 'Confira antes de salvar' : 'Nova visita'), ver.frase ? h('p', { cls: 'balao' }, ver.frase) : null,
       h('form', { cls: 'cartao', novalidate: true, onsubmit: ev => {
         ev.preventDefault();
-        if (!quem.value) { erro.textContent = 'Escolha o cliente.'; return; }
-        if (quem.value === 'novo' && !nome.value.trim()) { erro.textContent = 'Digite o nome do cliente.'; return; }
-        if (!C.dataValida(data.value)) { erro.textContent = 'Escolha o dia.'; return; }
-        let cid = quem.value;
-        if (cid === 'novo') { cid = C.id(); estado.clientes.push({ id: cid, nome: nome.value.trim(), fone: '', obs: '', endereco: '', coord: null }); }
-        const x = { clienteId: cid, data: data.value, hora: hora.value.slice(0, 5), descricao: desc.value.trim() || 'Visita' };
-        if (v) Object.assign(v, x); else estado.agenda.push({ id: C.id(), feito: false, inicio: null, ...x });
+        const f = q.falta() || (!C.dataValida(data.value) ? 'Escolha o dia.' : '');
+        if (f) { erro.textContent = f; return; }
+        const x = { clienteId: q.pegar(), data: data.value, hora: hora.value.slice(0, 5), descricao: desc.value.trim() || 'Visita' };
+        if (v) {
+          // Mudou o horário: a confirmação antiga não vale mais.
+          if (v.data !== x.data || v.hora !== x.hora) { v.confirmada = false; v.avisada = null; }
+          Object.assign(v, x);
+        } else estado.agenda.push({ id: C.id(), feito: false, inicio: null, repId: null, orcId: ver.orcId || null, confirmada: false, avisada: null, ...x });
+        const o = !v && estado.orcamentos.find(y => y.id === ver.orcId); if (o) o.status = 'aprovado';
         if (ver.notaId) apagarNota(ver.notaId);
         if (salvar()) avisar('Visita salva.');
         ir('agenda');
-      } }, h('label', {}, 'Cliente', quem), nomeL, h('label', {}, 'O que vai fazer', desc), h('div', { cls: 'dupla' }, h('label', {}, 'Dia', data), h('label', {}, 'Hora', hora)), erro,
+      } }, q.el, h('label', {}, 'O que vai fazer', desc), h('div', { cls: 'dupla' }, h('label', {}, 'Dia', data), h('label', {}, 'Hora', hora)), erro,
       h('div', { cls: 'acoes' }, bt('Cancelar', () => ir('agenda')), h('button', { cls: 'forte' }, 'Salvar visita')))];
   }
   function formGasto(sid) {
@@ -251,6 +389,10 @@
   }
   function entender(frase, notaId) {
     if (C.lerCoord(frase) || /https:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps)\//.test(frase)) return ir('local', { frase, notaId });
+    const o = Voz.interpretarOrcamento(frase, C.hoje(), estado.clientes);
+    if (o) return ir('orcamento', { dados: o, frase, notaId });
+    const r = Voz.interpretarRepeticao(frase, C.hoje(), estado.clientes);
+    if (r) return ir('repeticao', { dados: r, frase, notaId });
     const v = Voz.interpretarVisita(frase, C.hoje(), estado.clientes);
     if (v) ir('visita', { dados: v, frase, notaId }); else ir('form', { dados: Voz.interpretar(frase, C.hoje(), estado.clientes), frase, notaId });
   }
@@ -321,7 +463,7 @@
     const c = cliente(ver.id); if (!c) { ver = { t: 'clientes' }; return telaClientes(); }
     const dia = C.hoje(), r = C.resumoCliente(estado, c.id, dia);
     const servs = estado.servicos.filter(s => s.clienteId === c.id).sort((a, b) => b.data.localeCompare(a.data));
-    const visitas = C.visitas(estado).filter(v => v.clienteId === c.id);
+    const visitas = C.visitas(estado).filter(v => v.clienteId === c.id), orcs = estado.orcamentos.filter(o => o.clienteId === c.id);
     const envios = estado.cobrancas.filter(x => x.clienteId === c.id).reverse();
     return [
       bt('Voltar para clientes', () => ir('clientes'), 'link'), h('h1', {}, c.nome),
@@ -332,8 +474,9 @@
         c.endereco ? h('p', { style: 'margin:8px 0 0;overflow-wrap:anywhere' }, c.endereco) : null,
         rotas(c) || h('div', { cls: 'acoes' }, bt('Adicionar localização', () => formCliente(c))),
         c.obs ? h('p', { cls: 'suave', style: 'white-space:pre-wrap;margin-top:8px' }, c.obs) : null,
-        h('div', { cls: 'acoes' }, bt('Editar cliente', () => formCliente(c)), bt('Agendar visita', () => ir('visita', { dados: { clienteId: c.id } })), bt('Novo serviço', () => ir('form', { dados: { nome: c.nome, clienteId: c.id } }), 'forte'))),
+        h('div', { cls: 'acoes' }, bt('Editar cliente', () => formCliente(c)), bt('Orçamento', () => ir('orcamento', { dados: { clienteId: c.id } })), bt('Agendar visita', () => ir('visita', { dados: { clienteId: c.id } })), bt('Novo serviço', () => ir('form', { dados: { nome: c.nome, clienteId: c.id } }), 'forte'))),
       avisoHistorico(c.id),
+      orcs.length ? [h('h2', {}, 'Orçamentos'), listaOrcamentos(orcs)] : null,
       visitas.length ? [h('h2', {}, 'Visitas marcadas'), listaVisitas(visitas)] : null,
       h('h2', {}, 'Serviços'),
       servs.length ? servs.map(s => {
@@ -347,7 +490,7 @@
           h('div', { cls: 'acoes' }, bt('Editar serviço', () => ir('form', { servicoId: s.id }), 'link'), bt('Anotar gasto', () => formGasto(s.id), 'link'), bt('Excluir serviço', () => confirmar('Excluir serviço?', `"${s.descricao}" e os pagamentos e gastos dele serão apagados. Não dá para desfazer.`, 'Excluir serviço', () => { C.excluirServico(estado, s.id); salvar(); desenhar(); }), 'link perigo')));
       }) : h('div', { cls: 'vazio' }, 'Nenhum serviço cadastrado para este cliente.'),
       envios.length ? [h('h2', {}, 'Mensagens enviadas'), h('ul', { cls: 'lista' }, envios.map(e => h('li', { cls: 'linha' }, h('span', {}, e.etapa === 'convite' ? 'Convite para novo serviço' : 'Cobrança: ' + ((servico(e.servicoId) || {}).descricao || '')), h('span', {}, C.dataBr(e.data)))))] : null,
-      bt('Excluir cliente', () => confirmar('Excluir cliente?', `${c.nome}, os serviços, pagamentos, visitas e o histórico serão apagados. Não dá para desfazer.`, 'Excluir cliente', () => { C.excluirCliente(estado, c.id); salvar(); ir('clientes'); }), 'link perigo')
+      bt('Excluir cliente', () => confirmar('Excluir cliente?', `${c.nome}, os serviços, pagamentos, orçamentos, visitas e o histórico serão apagados. Não dá para desfazer.`, 'Excluir cliente', () => { C.excluirCliente(estado, c.id); salvar(); ir('clientes'); }), 'link perigo')
     ];
   }
 
@@ -374,13 +517,13 @@
     }, 'falar');
     if (ver.jaFalar && Rec) setTimeout(() => { if (ver.t === 'novo' && !ouvindo) mic.click(); }, 0);
     ver.jaFalar = false;
-    return [h('h1', {}, 'Falar ou anotar'), h('p', {}, 'Diga um serviço feito, com valor e vencimento, ou uma visita: "Visitar a Carla amanhã às 14h".'),
+    return [h('h1', {}, 'Falar ou anotar'), h('p', {}, 'Fale do seu jeito. Por exemplo:'), h('ul', { cls: 'suave exemplos' }, ['Fiz a pia da Carla, 580, vence dia 10', 'Visitar a Carla amanhã às 14h', 'Orçamento para a Carla: trocar a pia, 580', 'Faxina na Ana toda terça às 8h, 150'].map(x => h('li', {}, x))),
       Rec ? mic : h('p', { cls: 'vazio' }, 'Este navegador não tem reconhecimento de voz. Digite a frase ou use o microfone do teclado.'), status,
       h('label', {}, 'Frase', texto),
       h('div', { cls: 'acoes' }, bt('Guardar para depois', () => { if (texto.value.trim()) guardar(texto.value); else status.textContent = 'Fale ou digite algo primeiro.'; }), bt('Continuar', () => {
         if (!texto.value.trim()) { status.textContent = 'Fale ou digite a frase primeiro.'; return; }
         entender(texto.value);
-      }, 'forte')), bt('Preencher serviço sem frase', () => ir('form', { dados: {} }), 'link')];
+      }, 'forte')), h('h2', {}, 'Ou preencha direto'), h('div', { cls: 'acoes' }, bt('Serviço feito', () => ir('form', { dados: {} })), bt('Visita', () => ir('visita', { dados: {} })), bt('Orçamento', () => ir('orcamento', { dados: {} })), bt('Serviço que se repete', () => ir('repeticao', { dados: {} })))];
   }
 
   /* ---------- Conferência e edição do serviço ---------- */
@@ -454,6 +597,7 @@
         if (pago.checked) C.pagar(estado, s.id, v, C.hoje()).cadastro = true;
       }
       if (ver.notaId) apagarNota(ver.notaId);
+      const orc = estado.orcamentos.find(x => x.id === ver.orcId); if (orc) orc.status = 'aprovado';
       const visita = estado.agenda.find(x => x.id === ver.visitaId);
       if (visita) visita.feito = true;
       if (salvar()) avisar('Serviço salvo.');
@@ -463,7 +607,7 @@
       ver.frase ? h('p', { cls: 'balao' }, ver.frase) : null,
       h('form', { cls: 'cartao', novalidate: true, onsubmit: gravar },
         campo('Cliente', nome, !d.nome), quem, hist, foneL, campo('Serviço', desc, !d.descricao),
-        h('div', { cls: 'dupla' }, campo('Valor total (R$)', valor, !d.valor), h('label', {}, 'Parcelas', n)),
+        h('div', { cls: 'dupla' }, campo('Valor total (R$)', valor, !d.valor), h('label', {}, 'Parcelas', n)), ed ? null : dicaPreco(desc, valor),
         campo('Primeiro vencimento', venc, !d.venc), previa, h('label', {}, 'Data do serviço', data), tempo.el,
         ed ? null : h('label', { cls: 'marcar' }, pago, 'O cliente já pagou tudo'), erro,
         h('div', { cls: 'acoes' }, bt('Cancelar', () => ed || fixo ? ir('cliente', { id: d.clienteId }) : ir('novo', { texto: ver.frase })), h('button', { cls: 'forte' }, 'Salvar serviço')))];
@@ -494,8 +638,8 @@
       h('label', {}, 'Sua chave Pix', pix, h('span', { cls: 'dica' }, 'Aparece nas mensagens de cobrança.')),
       h('label', {}, 'Lembrar quantos dias antes', antes), h('label', {}, 'Cobrar de novo quantos dias depois', depois),
       h('label', {}, 'Cliente sumido depois de quantos meses', meses),
-      h('h2', {}, 'Suas mensagens'), h('p', { cls: 'suave' }, 'O app troca {nome}, {valor}, {serviço}, {data} e {pix} pelos dados do cliente.'),
-      h('label', {}, 'Antes do vencimento', ms.antes), h('label', {}, 'No dia do vencimento', ms.dia), h('label', {}, 'Quando estiver atrasado', ms.atrasado), h('label', {}, 'Convite para cliente sumido', ms.convite), h('label', {}, 'Estou a caminho', ms.caminho),
+      h('h2', {}, 'Suas mensagens'), h('p', { cls: 'suave' }, 'O app troca {nome}, {valor}, {serviço}, {data} e {pix} pelos dados do cliente. Nas visitas, use também {hora}. No orçamento, {detalhes} e {validade}.'),
+      h('label', {}, 'Antes do vencimento', ms.antes), h('label', {}, 'No dia do vencimento', ms.dia), h('label', {}, 'Quando estiver atrasado', ms.atrasado), h('label', {}, 'Convite para cliente sumido', ms.convite), h('label', {}, 'Estou a caminho', ms.caminho), h('label', {}, 'Confirmar visita de amanhã', ms.confirmar), h('label', {}, 'Orçamento', ms.orcamento),
       h('div', { cls: 'acoes' }, bt('Voltar às mensagens originais', () => { for (const k in ms) ms[k].value = C.MODELOS[k]; avisar('Toque em Salvar ajustes para confirmar.'); }), h('button', { cls: 'forte' }, 'Salvar ajustes'))),
       h('h2', {}, 'Cópia de segurança'),
       h('div', { cls: 'cartao' }, h('p', {}, 'Seus dados ficam só neste navegador. Se você limpar os dados dele ou trocar de celular, perde tudo. Baixe uma cópia toda semana.'),
@@ -510,15 +654,16 @@
   }
 
   function desenhar() {
-    const telas = { inicio: telaInicio, clientes: telaClientes, cliente: telaCliente, novo: telaNovo, form: telaForm, ajustes: telaAjustes, agenda: telaAgenda, visita: telaVisita, gastos: telaGastos, local: telaLocal, perto: telaPerto, hora: telaHora };
+    const telas = { inicio: telaInicio, clientes: telaClientes, cliente: telaCliente, novo: telaNovo, form: telaForm, ajustes: telaAjustes, agenda: telaAgenda, visita: telaVisita, gastos: telaGastos, local: telaLocal, perto: telaPerto, hora: telaHora, repeticao: telaRepeticao, orcamento: telaOrcamento, rota: telaRota, precos: telaPrecos };
+    if (C.gerarVisitas(estado, C.hoje())) salvar();
     tela.replaceChildren(...telas[ver.t]().flat(Infinity).filter(Boolean));
-    const ativo = { cliente: 'clientes', form: 'novo', local: 'novo', visita: 'agenda', gastos: 'inicio', perto: 'inicio', hora: 'inicio' }[ver.t] || ver.t;
+    const ativo = { cliente: 'clientes', form: 'novo', local: 'novo', visita: 'agenda', gastos: 'inicio', perto: 'inicio', hora: 'inicio', precos: 'inicio', orcamento: 'inicio', rota: 'agenda', repeticao: 'agenda' }[ver.t] || ver.t;
     $('menu').replaceChildren(...[['inicio', 'Início'], ['agenda', 'Agenda'], ['novo', 'Novo'], ['clientes', 'Clientes'], ['ajustes', 'Ajustes']].map(([k, t]) => h('button', { type: 'button', 'aria-current': ativo === k ? 'page' : null, onclick: () => ir(k) }, t)));
   }
   janela.addEventListener('click', ev => { if (ev.target === janela && !janela.querySelector('form')) fechar(); });
   // Outra aba mudou os dados: usa a versão mais nova para não sobrescrever.
-  window.addEventListener('storage', ev => { if (ev.key === CHAVE) { estado = carregar(); if (janela.open) fechar(); if (!['form', 'novo', 'ajustes', 'visita', 'local'].includes(ver.t)) desenhar(); } });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && ['inicio', 'clientes', 'cliente', 'agenda', 'perto'].includes(ver.t)) desenhar(); });
+  window.addEventListener('storage', ev => { if (ev.key === CHAVE) { estado = carregar(); if (janela.open) fechar(); if (!['form', 'novo', 'ajustes', 'visita', 'local', 'orcamento', 'repeticao'].includes(ver.t)) desenhar(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && ['inicio', 'clientes', 'cliente', 'agenda', 'perto', 'rota'].includes(ver.t)) desenhar(); });
   estado = carregar(); desenhar();
   // Atalhos do ícone e textos compartilhados por outros apps.
   const acao = new URLSearchParams(location.search).get('acao');
