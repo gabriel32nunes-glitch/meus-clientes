@@ -4,12 +4,13 @@
     antes: 'Oi, {nome}! Tudo bem? Passando para lembrar do valor de {valor} ({serviço}), que vence em {data}.\nMeu Pix: {pix}\nObrigado!',
     dia: 'Oi, {nome}! Tudo bem? O valor de {valor} ({serviço}) vence hoje.\nMeu Pix: {pix}\nObrigado!',
     atrasado: 'Oi, {nome}! Tudo bem? O valor de {valor} ({serviço}) venceu em {data} e ainda consta em aberto aqui. Se já pagou, me avise, por favor.\nMeu Pix: {pix}',
-    convite: 'Oi, {nome}! Tudo bem? Já faz um tempo desde o último serviço ({serviço}). Quer marcar um novo horário?'
+    convite: 'Oi, {nome}! Tudo bem? Já faz um tempo desde o último serviço ({serviço}). Quer marcar um novo horário?',
+    caminho: 'Oi, {nome}! Estou a caminho. Até já!'
   };
   const novoEstado = () => ({
     versao: 1,
     config: { pix: '', diasAntes: 1, diasDepois: 3, mesesSumido: 6, avisoVoz: false, modelos: { ...MODELOS } },
-    clientes: [], servicos: [], pagamentos: [], cobrancas: []
+    clientes: [], servicos: [], pagamentos: [], cobrancas: [], agenda: [], gastos: [], anotacoes: []
   });
   let seq = 0;
   const id = () => Date.now().toString(36) + (seq++).toString(36) + Math.random().toString(36).slice(2, 7);
@@ -110,7 +111,7 @@
   function sumidos(s, dia) {
     return s.clientes.flatMap(c => {
       const servs = s.servicos.filter(x => x.clienteId === c.id).sort((a, b) => b.data.localeCompare(a.data));
-      if (!servs.length || resumoCliente(s, c.id, dia).saldo) return [];
+      if (!servs.length || resumoCliente(s, c.id, dia).saldo || s.agenda.some(v => v.clienteId === c.id && !v.feito)) return [];
       const datas = [servs[0].data, ...s.cobrancas.filter(x => x.clienteId === c.id && x.etapa === 'convite').map(x => x.data)].sort();
       return maisMeses(datas[datas.length - 1], s.config.mesesSumido) <= dia ? [{ cliente: c, ultimo: servs[0] }] : [];
     });
@@ -136,29 +137,74 @@
     s.servicos = s.servicos.filter(x => x.id !== sid);
     s.pagamentos = s.pagamentos.filter(x => x.servicoId !== sid);
     s.cobrancas = s.cobrancas.filter(x => x.servicoId !== sid);
+    s.gastos = s.gastos.filter(x => x.servicoId !== sid);
   }
   function excluirCliente(s, cid) {
     s.servicos.filter(x => x.clienteId === cid).forEach(x => excluirServico(s, x.id));
     s.cobrancas = s.cobrancas.filter(x => x.clienteId !== cid);
+    s.agenda = s.agenda.filter(x => x.clienteId !== cid);
     s.clientes = s.clientes.filter(x => x.id !== cid);
+  }
+
+  /* Localização, agenda e gastos */
+  const coordValida = c => !!c && Number.isFinite(c.lat) && Number.isFinite(c.lng) && Math.abs(c.lat) <= 90 && Math.abs(c.lng) <= 180;
+  function lerCoord(t) {
+    const m = /(-?\d{1,2}\.\d{3,})\s*(?:,|%2C)\s*(?:%20|\+)?(-?\d{1,3}\.\d{3,})/i.exec(String(t));
+    const c = m && { lat: Number(m[1]), lng: Number(m[2]) };
+    return coordValida(c) ? c : null;
+  }
+  const LINK_CURTO = /https:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps)\/[\w\-\/?=&.]+/;
+  function rotas(c) {
+    const e = c.endereco.trim(), curto = LINK_CURTO.exec(e);
+    if (!c.coord && !e) return null;
+    if (!c.coord && curto) return { maps: curto[0], waze: null };
+    const q = encodeURIComponent(c.coord ? c.coord.lat + ',' + c.coord.lng : e);
+    return { maps: 'https://www.google.com/maps/dir/?api=1&destination=' + q, waze: 'https://waze.com/ul?' + (c.coord ? 'll=' : 'q=') + q + '&navigate=yes' };
+  }
+  const visitas = s => s.agenda.filter(v => !v.feito).sort((a, b) => (a.data + (a.hora || '99')).localeCompare(b.data + (b.hora || '99')));
+  function resumoMes(s, mes) {
+    const soma = l => l.filter(x => x.data.startsWith(mes)).reduce((a, x) => a + x.valor, 0);
+    const recebido = soma(s.pagamentos), gasto = soma(s.gastos);
+    return { recebido, gasto, sobrou: recebido - gasto };
+  }
+  function linkCalendario(v, c) {
+    let datas;
+    if (v.hora) {
+      const ini = new Date(v.data + 'T' + v.hora + ':00Z'), f = d => d.toISOString().slice(0, 19).replace(/[-:]/g, '');
+      datas = f(ini) + '/' + f(new Date(ini.getTime() + 36e5));
+    } else datas = v.data.replace(/-/g, '') + '/' + maisDias(v.data, 1).replace(/-/g, '');
+    const p = new URLSearchParams({ action: 'TEMPLATE', text: v.descricao + ': ' + c.nome, dates: datas, ctz: 'America/Sao_Paulo', location: c.coord ? c.coord.lat + ',' + c.coord.lng : c.endereco });
+    return 'https://calendar.google.com/calendar/render?' + p;
+  }
+
+  // Completa dados salvos por versões anteriores.
+  function atualizar(s) {
+    for (const k of ['agenda', 'gastos', 'anotacoes']) if (s[k] === undefined) s[k] = [];
+    if (s.config && s.config.modelos) s.config.modelos = { ...MODELOS, ...s.config.modelos };
+    if (Array.isArray(s.clientes)) for (const c of s.clientes) if (c) { if (c.endereco === undefined) c.endereco = ''; if (c.coord === undefined) c.coord = null; }
+    return s;
   }
 
   function lerCopia(texto) {
     const erro = () => { throw new Error('Este arquivo não é uma cópia válida do app.'); };
     let s; try { s = JSON.parse(texto); } catch { erro(); }
+    if (s && typeof s === 'object') atualizar(s);
     const str = x => typeof x === 'string', cent = x => Number.isSafeInteger(x) && x >= 0;
     if (!s || s.versao !== 1 || !s.config || !s.config.modelos) erro();
-    for (const k of ['clientes', 'servicos', 'pagamentos', 'cobrancas']) if (!Array.isArray(s[k]) || s[k].some(x => !x || !str(x.id))) erro();
+    for (const k of ['clientes', 'servicos', 'pagamentos', 'cobrancas', 'agenda', 'gastos', 'anotacoes']) if (!Array.isArray(s[k]) || s[k].some(x => !x || !str(x.id))) erro();
     const c = s.config, num = (x, a, b) => Number.isInteger(x) && x >= a && x <= b;
     if (!str(c.pix) || !num(c.diasAntes, 0, 30) || !num(c.diasDepois, 1, 90) || !num(c.mesesSumido, 1, 36) || Object.keys(MODELOS).some(k => !str(c.modelos[k]))) erro();
     const cs = new Set(s.clientes.map(x => x.id)), ss = new Set(s.servicos.map(x => x.id));
-    if (s.clientes.some(x => !str(x.nome) || !str(x.fone) || !str(x.obs))) erro();
+    if (s.clientes.some(x => !str(x.nome) || !str(x.fone) || !str(x.obs) || !str(x.endereco) || (x.coord !== null && !coordValida(x.coord)))) erro();
     if (s.servicos.some(x => !cs.has(x.clienteId) || !str(x.descricao) || !dataValida(x.data) || !Array.isArray(x.parcelas) || !x.parcelas.length || x.parcelas.some(p => !p || !str(p.id) || !cent(p.valor) || !dataValida(p.venc)))) erro();
     if (s.pagamentos.some(x => !ss.has(x.servicoId) || !cent(x.valor) || !dataValida(x.data))) erro();
     if (s.cobrancas.some(x => !cs.has(x.clienteId) || !dataValida(x.data) || !str(x.etapa))) erro();
+    if (s.agenda.some(x => !cs.has(x.clienteId) || !dataValida(x.data) || !/^(|([01]\d|2[0-3]):[0-5]\d)$/.test(x.hora) || !str(x.descricao) || typeof x.feito !== 'boolean')) erro();
+    if (s.gastos.some(x => (x.servicoId !== null && !ss.has(x.servicoId)) || !str(x.descricao) || !cent(x.valor) || !dataValida(x.data))) erro();
+    if (s.anotacoes.some(x => !str(x.texto) || !dataValida(x.data))) erro();
     return s;
   }
 
-  const Core = { MODELOS, novoEstado, id, semAcento, lerDinheiro, dinheiro, hoje, maisDias, maisMeses, dataValida, dataBr, parcelar, resumoServico, resumoCliente, totais, pagar, desfazerPagamento, cobrancaDe, cobrancasDeHoje, registrarEnvio, registrarConvite, sumidos, foneCompleto, linkWhats, montar, parecidos, excluirServico, excluirCliente, lerCopia };
+  const Core = { MODELOS, novoEstado, id, semAcento, lerDinheiro, dinheiro, hoje, maisDias, maisMeses, dataValida, dataBr, parcelar, resumoServico, resumoCliente, totais, pagar, desfazerPagamento, cobrancaDe, cobrancasDeHoje, registrarEnvio, registrarConvite, sumidos, foneCompleto, linkWhats, montar, parecidos, excluirServico, excluirCliente, lerCopia, lerCoord, rotas, visitas, resumoMes, linkCalendario };
   if (typeof module !== 'undefined') module.exports = Core; else raiz.Core = Core;
 })(globalThis);

@@ -46,7 +46,7 @@ textarea{min-height:96px;resize:vertical}
 .filtros button{flex:none;border-radius:99px;font-weight:500}
 .filtros [aria-pressed=true]{background:var(--tinta);color:#fff;border-color:var(--tinta)}
 nav{position:fixed;inset:auto 0 0;background:var(--papel);border-top:1px solid var(--linha);display:flex;justify-content:center;padding:6px 8px calc(6px + env(safe-area-inset-bottom))}
-nav button{flex:1;max-width:180px;border:0;background:none;color:var(--suave)}
+nav button{flex:1;padding:9px 4px;font-size:.92rem;max-width:180px;border:0;background:none;color:var(--suave)}
 nav [aria-current=page]{background:var(--claro);color:var(--verde)}
 dialog{width:min(480px,calc(100% - 24px));max-height:88vh;overflow:auto;border:0;border-radius:16px;padding:20px;color:inherit}
 dialog::backdrop{background:#0d1b17a6}

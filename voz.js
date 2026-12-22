@@ -54,6 +54,7 @@
     const P = "[\\p{L}'-]+", M = "\\p{Lu}[\\p{L}'-]*(?![$\\p{L}])";
     const re = new RegExp('(?<=^|\\s)(?:d[aoe]|para (?:[ao] )?|pr[ao]) ?(?:(?:dona|seu|senhora?|sra?\\.?) )?(' + M + '(?: (?:d[aeo]s? )?' + M + ')*)', 'gu');
     let achado = [...orig.matchAll(re)].pop();
+    if (!achado) achado = new RegExp('(?<=^|\\s)(?:n[ao]|com(?: [ao])?|[Vv]isitar?(?: [ao])?) (?:(?:dona|seu|senhora?) )?(' + M + '(?: (?:d[aeo]s? )?' + M + ')*)', 'u').exec(orig);
     if (!achado) achado = new RegExp('(?<=^|\\s)(?:[Dd]ona|[Ss]eu|[Ss]enhora?) (' + P + ')', 'u').exec(orig);
     if (!achado) return null;
     const fim = achado.index + achado[0].length, ini = fim - achado[1].length;
@@ -63,7 +64,7 @@
   function limpar(t) {
     t = t.replace(/[,.;:]/g, ' ').replace(/\s+/g, ' ').trim();
     t = t.replace(/^(?:(?:hoje|ontem|eu|fiz|fizemos|terminei|acabei|fazer)\s+)+/i, '').replace(/^(?:os?|as?|uma?)\s+/i, '');
-    for (let a; a !== t;) { a = t; t = t.replace(/(?:^|\s+)(?:d[aoe]|para|pr[ao]|[ao]|dona|seu|senhora?|ficou|deu|por|foi|custou|r\$|em)$/i, '').trim(); }
+    for (let a; a !== t;) { a = t; t = t.replace(/(?:^|\s+)(?:d[aoe]|n[ao]|com|[aà]s|para|pr[ao]|[ao]|dona|seu|senhora?|ficou|deu|por|foi|custou|r\$|em)$/i, '').trim(); }
     return t ? t[0].toUpperCase() + t.slice(1) : null;
   }
 
@@ -108,6 +109,29 @@
     let descricao = n ? limpar(orig.slice(0, n.ini)) || (corte > n.fim ? limpar(orig.slice(n.fim, corte)) : null) : limpar(orig.slice(0, corte));
     return { nome: n ? n.nome : null, descricao, valor, parcelas, venc, pago };
   }
-  const Voz = { interpretar };
+  function acharHora(t) {
+    const m = /\b(?:(?:as|pelas) )?(\d{1,2})(?:[:h](\d{2})| ?h(?:oras?)?)(?: (?:da|de) (manha|tarde|noite))?\b/.exec(t)
+      || /\b(?:as|pelas) (\d{1,2})(?: e (\d{2}|meia))?(?: (?:da|de) (manha|tarde|noite))?\b/.exec(t);
+    if (!m) { const d = /\b(?:ao )?meio[ -]dia\b/.exec(t); return d ? { m: d, hora: '12:00' } : null; }
+    let hh = Number(m[1]); const mm = m[2] === 'meia' ? 30 : Number(m[2] || 0);
+    if ((m[3] === 'tarde' || m[3] === 'noite') && hh < 12) hh += 12;
+    // "às 2" pode ser madrugada ou tarde: melhor perguntar.
+    const duvida = !m[3] && !m[2] && hh >= 1 && hh <= 6;
+    return { m, hora: hh > 23 || mm > 59 || duvida ? null : String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0') };
+  }
+  // Devolve null quando a frase não é sobre uma visita.
+  function interpretarVisita(texto, hoje, clientes = []) {
+    let orig = String(texto).normalize('NFC').replace(/\s+/g, ' ').trim();
+    const h = acharHora(plano(orig)), verbo = /\b(?:agendar?|marcar?|visitar?)\b/.test(plano(orig));
+    if (h) orig = apagar(orig, h.m);
+    if (!verbo && (!h || interpretar(orig, hoje, clientes).valor !== null)) return null;
+    const d = acharData(plano(orig), hoje);
+    if (d) orig = apagar(orig, d.m);
+    const n = acharNome(orig, plano(orig), clientes);
+    const tirar = x => limpar(x.replace(/(^|\s)(?:agendar?|marcar?|visitar?|ir)(?=\s|$)/gi, ' '));
+    const descricao = (n ? tirar(orig.slice(0, n.ini)) || tirar(orig.slice(n.fim)) : tirar(orig)) || 'Visita';
+    return { nome: n ? n.nome : null, descricao, data: d ? d.data : null, hora: h ? h.hora : null };
+  }
+  const Voz = { interpretar, interpretarVisita };
   if (typeof module !== 'undefined') module.exports = Voz; else raiz.Voz = Voz;
 })(globalThis);
