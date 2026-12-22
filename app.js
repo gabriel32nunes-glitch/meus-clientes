@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const C = Core, V = Visual, CHAVE = 'autonomo-v1';
+  const C = Core, V = Visual, P = Pro, CHAVE = 'autonomo-v1';
   const $ = x => document.getElementById(x);
   const tela = $('tela'), janela = $('janela');
   let estado, ver = { t: 'inicio' }, busca = '', filtro = 'todos', relogio;
@@ -73,9 +73,156 @@
     return h('span', { cls: 'selo ' + sit }, t);
   }
 
+  /* ---------- Dono do Dia Pro ---------- */
+  const ativo = () => P.situacao(estado, C.hoje()).ativo;
+  const comPro = (fn, rec) => ativo() ? fn() : ir('pro', { rec });
+  function btPro(txt, fn, rec, cls) {
+    const b = bt(txt, () => comPro(fn, rec), cls);
+    if (!ativo()) b.append(h('span', { cls: 'tag' }, 'PRO'));
+    return b;
+  }
+  const linkPix = codigo => new URL('pagar', location.href).href + '#' + P.paraLink(codigo);
+  // Abre a tela de compartilhar do celular. Sem ela, baixa o arquivo.
+  function compartilhar(blob, nome) {
+    const f = new File([blob], nome, { type: blob.type });
+    const baixar = () => {
+      const a = h('a', { href: URL.createObjectURL(blob), download: nome });
+      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); avisar('Arquivo baixado: ' + nome);
+    };
+    if (!navigator.canShare || !navigator.canShare({ files: [f] })) return baixar();
+    navigator.share({ files: [f] }).catch(e => { if (e.name !== 'AbortError') baixar(); });
+  }
+  function mandarPdf(bytes, tipo, nome) {
+    const n = C.semAcento(nome).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    compartilhar(new Blob([bytes], { type: 'application/pdf' }), [tipo, n].filter(Boolean).join('-') + '.pdf');
+  }
+  const BENEFICIOS = [['pix', 'dinheiro', 'Pix com o valor pronto', 'A cobrança leva um link. O cliente copia o código, cola no banco e o valor já aparece.'],
+    ['pdf', 'doc', 'Orçamento e recibo em PDF', 'Com sua logo, seu nome e seu contato.'], ['fila', 'chat', 'Cobrar todos', 'Uma fila com quem precisa ser cobrado. Envie e passe para o próximo.'],
+    ['mes', 'gasto', 'Fechamento do mês', 'Entradas, gastos e lucro em PDF, com alerta do limite do MEI.'], ['fotos', 'foto', 'Fotos de antes e depois', 'Guarde em cada serviço e envie a montagem pronta.']];
+  function cartaoPro() {
+    const x = P.situacao(estado, C.hoje());
+    return h('div', { cls: 'cartao' }, h('div', { cls: 'linha' }, h('b', {}, 'Dono do Dia Pro'), h('span', { cls: 'tag' }, x.ativo ? 'ATIVO' : 'PRO')),
+      h('p', { cls: 'suave', style: 'margin:4px 0 0' }, x.ativo ? `Teste grátis: ${x.dias === 1 ? 'último dia' : `faltam ${x.dias} dias`}.` : 'Pix com valor, PDF, fotos e mais.'),
+      h('div', { cls: 'acoes duas' }, bt('Seu negócio', () => ir('negocio')), bt(x.ativo ? 'Ver o Pro' : 'Conhecer o Pro', () => ir('pro'), 'forte')));
+  }
+  function telaPro() {
+    const x = P.situacao(estado, C.hoje()), anual = ver.plano !== 'mensal';
+    const plano = (k, nome, preco, nota) => h('button', { type: 'button', 'aria-pressed': String((k === 'anual') === anual), onclick: () => { ver.plano = k; desenhar(); } }, nome, h('strong', {}, C.dinheiro(preco)), h('small', {}, nota));
+    const comecar = () => { estado.config.proDesde = C.hoje(); if (salvar()) avisar('Pro liberado por 14 dias. Aproveite!'); ir(P.pixDe(estado.config, 100) ? 'pro' : 'negocio'); };
+    return [bt('Voltar para o início', () => ir('inicio'), 'link'),
+      h('section', { cls: 'pro-topo' }, V.marca(), h('h1', {}, 'Dono do Dia Pro'), h('p', {}, 'Cobre mais rápido, pareça mais profissional e saiba quanto sobrou.')),
+      h('ul', { cls: 'beneficios' }, BENEFICIOS.map(([k, i, t, d]) => h('li', { cls: ver.rec === k ? 'escolhido' : null }, V.ic(i), h('div', {}, h('b', {}, t), h('span', { cls: 'suave' }, d))))),
+      x.ativo ? h('p', { cls: 'nota bom' }, h('b', {}, 'Pro ativo. '), x.dias === 1 ? 'Hoje é o último dia do teste.' : `Faltam ${x.dias} dias de teste.`) : null,
+      h('h2', {}, 'Quanto vai custar'),
+      h('div', { cls: 'planos' }, plano('mensal', 'Mensal', P.PRECOS.mensal, 'por mês'), plano('anual', 'Anual', P.PRECOS.anual, `por ano, ${C.dinheiro(Math.floor(P.PRECOS.anual / 12))} por mês`)),
+      h('p', { cls: 'suave' }, (anual ? `No anual, você economiza ${C.dinheiro(P.PRECOS.mensal * 12 - P.PRECOS.anual)} em um ano. ` : '') + 'As assinaturas ainda não abriram. Nada será cobrado agora.'),
+      x.ativo ? bt('Completar dados do negócio', () => ir('negocio'), 'largo') : h('button', { type: 'button', cls: 'forte largo', onclick: comecar }, x.usado ? 'Continuar testando grátis' : 'Testar grátis por 14 dias'),
+      h('p', { cls: 'suave', style: 'text-align:center;margin-top:12px' }, x.usado && !x.ativo ? 'Seu teste terminou, mas nada foi apagado.' : 'Sem cartão. Quando o teste acaba, seus dados continuam no app.')];
+  }
+  function telaNegocio() {
+    const c = estado.config, inp = (k, max, extra) => h('input', { value: c[k], maxlength: max, autocomplete: 'off', ...extra });
+    const empresa = inp('empresa', 60, { placeholder: 'Rafa Reparos' }), doc = inp('documento', 20), contato = inp('contato', 80, { placeholder: 'WhatsApp, Instagram...' });
+    const pix = inp('pix', 140), pixNome = inp('pixNome', 60), cidade = inp('cidade', 40);
+    const tipo = h('select', {}, h('option', { value: '' }, 'Escolha'), Object.entries(P.TIPOS).map(([k, t]) => h('option', { value: k }, t))); tipo.value = c.pixTipo;
+    const mei = h('input', { type: 'checkbox', checked: c.mei }), inicio = h('input', { type: 'month', value: c.meiInicio, placeholder: 'AAAA-MM', max: C.hoje().slice(0, 7) });
+    const inicioL = h('label', {}, 'Mês em que abriu o MEI', inicio, h('span', { cls: 'dica' }, 'Opcional. No ano da abertura, o limite é proporcional.'));
+    const pintarMei = () => { inicioL.hidden = !mei.checked; }; mei.addEventListener('change', pintarMei); pintarMei();
+    pix.addEventListener('input', () => { tipo.value = ''; });
+    let logo = c.logo; const quadro = h('div'), erro = h('p', { cls: 'erro', role: 'alert' });
+    const arq = h('input', { type: 'file', accept: 'image/*', cls: 'arquivo', onchange: async () => {
+      const f = arq.files[0]; if (!f) return;
+      try { logo = (await Fotos.reduzir(f, 360)).toDataURL('image/jpeg', .85); pintarLogo(); } catch (e) { avisar(e.message); }
+      arq.value = '';
+    } });
+    const pintarLogo = () => quadro.replaceChildren(...[logo ? h('img', { src: logo, alt: 'Sua logo', style: 'display:block;max-height:90px;max-width:200px;border-radius:10px' }) : null,
+      h('div', { cls: 'acoes' }, bt(logo ? 'Trocar logo' : 'Escolher logo', () => arq.click()), logo ? bt('Remover', () => { logo = ''; pintarLogo(); }, 'link perigo') : null)].filter(Boolean));
+    pintarLogo();
+    const ler = () => {
+      const x = { empresa: empresa.value.trim(), documento: doc.value.trim(), contato: contato.value.trim(), pix: pix.value.trim(), pixTipo: tipo.value, pixNome: pixNome.value.trim(), cidade: cidade.value.trim(), logo, mei: mei.checked, meiInicio: mei.checked ? inicio.value.trim() : '' };
+      if (x.pixTipo && !P.chavePix(x.pixTipo, x.pix)) return erro.textContent = `A chave Pix não parece ser do tipo ${P.TIPOS[x.pixTipo]}. Confira.`, null;
+      if (x.pixTipo && (!x.pixNome || !x.cidade || !P.pixDe(x, 1))) return erro.textContent = 'Para o Pix com valor, preencha o nome de quem recebe e a cidade.', null;
+      if (!/^(\d{4}-(0[1-9]|1[0-2]))?$/.test(x.meiInicio)) return erro.textContent = 'Confira o mês do MEI. Exemplo: 2026-03.', null;
+      erro.textContent = ''; return x;
+    };
+    return [bt('Voltar para ajustes', () => ir('ajustes'), 'link'), h('h1', {}, 'Seu negócio'),
+      h('form', { novalidate: true, onsubmit: ev => { ev.preventDefault(); const x = ler(); if (!x) return; Object.assign(c, x); if (salvar()) { avisar('Dados salvos.'); ir('ajustes'); } } },
+        h('div', { cls: 'cartao' }, h('h2', { style: 'margin-top:0' }, 'Nos PDFs'), h('label', {}, 'Nome do negócio', empresa), h('label', {}, 'CPF ou CNPJ', doc, h('span', { cls: 'dica' }, 'Opcional. Aparece no orçamento e no recibo.')), h('label', {}, 'Contato', contato), h('div', { cls: 'campo' }, 'Logo', quadro, arq)),
+        h('div', { cls: 'cartao' }, h('h2', { style: 'margin-top:0' }, 'Pix com o valor pronto'), h('label', {}, 'Sua chave Pix', pix), h('label', {}, 'Tipo da chave', tipo, h('span', { cls: 'dica' }, 'Escolha com atenção: um celular pode ter os mesmos números de um CPF.')),
+          h('label', {}, 'Nome de quem recebe', pixNome, h('span', { cls: 'dica' }, 'Como está na conta do banco.')), h('label', {}, 'Cidade', cidade),
+          bt('Ver como o cliente vê', () => { const x = ler(); if (!x) return; const p = P.pixDe(x, 100); if (!p) { erro.textContent = 'Escolha o tipo da chave e preencha nome e cidade.'; return; } window.open(linkPix(p), '_blank', 'noopener'); }),
+          h('p', { cls: 'suave', style: 'margin:12px 0 0' }, 'O exemplo usa R$ 1,00. Antes de cobrar, cole o código no seu banco e confira se aparece o seu nome.')),
+        h('div', { cls: 'cartao' }, h('label', { cls: 'marcar' }, mei, 'Sou MEI, quero acompanhar o limite'), inicioL),
+        erro, h('button', { cls: 'forte largo' }, 'Salvar dados'))];
+  }
+
+  /* Fila de cobrança */
+  function telaFila() {
+    const dia = C.hoje();
+    if (!ver.l) { const f = P.fila(estado, dia); Object.assign(ver, { l: f.enviar, sem: f.semFone, i: 0, n: 0 }); }
+    const falta = c => { const s = servico(c.servicoId); return s && C.resumoServico(estado, s, dia).parcelas.find(p => p.id === c.parcelaId && p.saldo); };
+    // Pula o que foi pago ou excluído no meio do caminho.
+    while (ver.i < ver.l.length && !falta(ver.l[ver.i])) { ver.i++; ver.aberto = false; }
+    const base = ver.l[ver.i], voltar = bt('Voltar para o início', () => ir('inicio'), 'link');
+    const passar = () => { ver.i++; ver.aberto = false; desenhar(); window.scrollTo(0, 0); };
+    if (!base) {
+      const sem = ver.sem.filter(falta);
+      return [voltar, h('h1', {}, 'Fila terminada'), vazio('pronto', ver.n ? `${ver.n} ${ver.n === 1 ? 'mensagem enviada' : 'mensagens enviadas'}.` : 'Nenhuma mensagem enviada desta vez.'),
+        sem.length ? [h('h2', {}, 'Sem WhatsApp cadastrado'), h('ul', { cls: 'lista' }, sem.map(c => h('li', { cls: 'linha' }, h('div', {}, h('b', {}, cliente(c.clienteId).nome), h('div', { cls: 'suave' }, C.dinheiro(c.valor))), bt('Cadastrar', () => formCliente(cliente(c.clienteId))))))] : null];
+    }
+    const c = { ...base, valor: falta(base).saldo }, cli = cliente(c.clienteId), texto = textoCobranca(c);
+    const abrirZap = () => { window.open(C.linkWhats(cli.fone, texto), '_blank', 'noopener'); ver.aberto = true; desenhar(); };
+    return [voltar, h('h1', {}, 'Cobrar todos'), h('p', { cls: 'suave' }, `${ver.i + 1} de ${ver.l.length}`), h('div', { cls: 'barra' }, h('i', { style: `width:${ver.i / ver.l.length * 100}%` })),
+      h('div', { cls: 'cartao' }, h('div', { cls: 'linha' }, h('div', {}, nomeCom(cli), h('div', { cls: 'suave' }, servico(c.servicoId).descricao), selo(c.venc < dia ? 'atrasado' : c.venc === dia ? 'hoje' : 'vencer', c.venc)), h('b', { cls: 'valor' }, C.dinheiro(c.valor))),
+        h('p', { cls: 'balao', style: 'clear:both' }, texto),
+        ver.aberto ? h('div', { cls: 'acoes' }, bt('Abrir de novo', abrirZap), bt('Enviei, próximo', () => { C.registrarEnvio(estado, c, dia); salvar(); ver.n++; passar(); }, 'forte')) : h('div', { cls: 'acoes' }, bt('Abrir no WhatsApp', abrirZap, 'forte')),
+        h('div', { cls: 'acoes' }, bt('Pular', passar, 'link'), bt('Já pagou', () => receber(c.servicoId, c.valor), 'link')))];
+  }
+
+  /* Fechamento do mês */
+  function telaMes() {
+    const atual = C.hoje().slice(0, 7), mes = ver.mes || atual, x = P.fechamento(estado, mes), andar = n => ir('mes', { mes: C.maisMeses(mes + '-01', n).slice(0, 7) });
+    const linhas = (t, l) => [h('h2', {}, t), l.length ? h('ul', { cls: 'lista' }, l.map(i => h('li', { cls: 'linha' }, h('div', {}, i.texto, h('div', { cls: 'suave' }, C.dataBr(i.data))), h('b', {}, C.dinheiro(i.valor))))) : h('p', { cls: 'suave' }, 'Nada registrado.')];
+    return [bt('Voltar para o início', () => ir('inicio'), 'link'),
+      h('div', { cls: 'mes' }, h('button', { type: 'button', 'aria-label': 'Mês anterior', onclick: () => andar(-1) }, '‹'), h('h1', {}, P.nomeMes(mes)), h('button', { type: 'button', 'aria-label': 'Próximo mês', disabled: mes >= atual, onclick: () => andar(1) }, '›')),
+      h('div', { cls: 'cartao' }, h('div', { cls: 'numeros' }, [['Recebeu', x.recebido], ['Gastou', x.gasto], ['Sobrou', x.sobrou]].map(([n, v]) => h('div', { cls: n === 'Sobrou' ? 'destaque' : '' }, h('span', { cls: 'suave' }, n), h('b', {}, C.dinheiro(v))))),
+        h('div', { cls: 'acoes' }, bt('Enviar PDF do mês', () => mandarPdf(P.pdfFechamento(estado, mes), 'fechamento', mes), 'forte'))),
+      x.mei ? h('div', { cls: 'cartao' }, h('b', {}, `Limite do MEI em ${x.mei.ano}`), h('div', { cls: 'barra' }, h('i', { cls: x.mei.nivel, style: `width:${Math.min(100, x.mei.parte * 100)}%` })),
+        h('p', { style: 'margin:0' }, `${C.dinheiro(x.mei.usado)} de ${C.dinheiro(x.mei.limite)} (${Math.round(x.mei.parte * 100)}%).`),
+        x.mei.nivel === 'bom' ? null : h('p', { cls: 'nota ' + (x.mei.nivel === 'passou' ? 'sinal' : 'atencao'), style: 'margin:12px 0 0' }, x.mei.nivel === 'passou' ? 'O valor anotado passou do limite do ano. Procure um contador logo.' : 'Você está perto do limite do ano. Fale com um contador antes de passar.'),
+        h('p', { cls: 'suave', style: 'margin:10px 0 0' }, 'Conta só o que foi anotado no app. Confira com seu contador.')) : estado.config.mei ? null : bt('É MEI? Acompanhe o limite do ano', () => ir('negocio'), 'link'),
+      linhas('Entradas', x.entradas), linhas('Gastos', x.saidas)];
+  }
+
+  /* Fotos de antes e depois */
+  const apagarFotos = ids => Fotos.excluirServicos(ids).catch(() => avisar('Não consegui apagar as fotos deste serviço.'));
+  function blocoFotos(s) {
+    const el = h('div');
+    const falhou = e => avisar(e && e.name === 'QuotaExceededError' ? 'Falta espaço no aparelho para guardar a foto.' : 'Não consegui abrir as fotos neste navegador.');
+    const escolher = tipo => { const a = h('input', { type: 'file', accept: 'image/*', cls: 'arquivo', onchange: async () => {
+      const f = a.files[0]; a.remove(); if (!f) return;
+      try { await Fotos.nova(f, s.id, tipo, C.id()); await pintar(); avisar('Foto guardada neste aparelho.'); } catch (e) { if (e.message && e.message.startsWith('Não consegui')) avisar(e.message); else falhou(e); }
+    } }); el.append(a); a.click(); };
+    const verFoto = f => {
+      const img = h('img', { cls: 'foto-grande', alt: f.tipo === 'antes' ? 'Foto de antes' : 'Foto de depois' }), u = URL.createObjectURL(Fotos.blobDe(f)); img.onload = () => URL.revokeObjectURL(u); img.src = u;
+      abrir(f.tipo === 'antes' ? 'Antes' : 'Depois', img, h('div', { cls: 'acoes' }, bt('Excluir', () => confirmar('Excluir foto?', 'Não dá para desfazer.', 'Excluir foto', () => Fotos.excluir(f.id).then(pintar).catch(falhou)), 'link perigo'), bt('Fechar', fechar), bt('Enviar', () => compartilhar(Fotos.blobDe(f), f.tipo + '.jpg'), 'forte')));
+    };
+    async function pintar() {
+      const l = await Fotos.lista(s.id), a = l.filter(f => f.tipo === 'antes').pop(), d = l.filter(f => f.tipo === 'depois').pop();
+      // A montagem fica pronta antes do toque, porque o celular só abre o envio logo após o toque.
+      const pronta = a && d && ativo() ? await Fotos.montagem(a, d, estado.config.empresa || s.descricao) : null;
+      el.replaceChildren(...[l.length ? h('div', { cls: 'fotos' }, l.map(f => { const img = h('img', { alt: '' }), u = URL.createObjectURL(Fotos.blobDe(f)); img.onload = () => URL.revokeObjectURL(u); img.src = u; return h('button', { type: 'button', 'aria-label': f.tipo === 'antes' ? 'Ver foto de antes' : 'Ver foto de depois', onclick: () => verFoto(f) }, img, h('span', {}, f.tipo === 'antes' ? 'Antes' : 'Depois')); })) : null,
+        h('div', { cls: 'acoes' }, ativo() ? [bt('Foto antes', () => escolher('antes'), 'link'), bt('Foto depois', () => escolher('depois'), 'link')] : btPro('Fotos de antes e depois', () => {}, 'fotos', 'link')),
+        pronta ? h('div', { cls: 'acoes' }, bt('Enviar antes e depois', () => compartilhar(pronta, 'antes-e-depois.jpg'))) : null].filter(Boolean));
+    }
+    pintar().catch(() => { if (ativo()) el.replaceChildren(h('p', { cls: 'suave' }, 'As fotos não estão disponíveis neste navegador.')); });
+    return el;
+  }
+
   /* ---------- Envio ---------- */
   function textoCobranca(c) {
-    return C.montar(estado.config.modelos[c.modelo], { nome: cliente(c.clienteId).nome.split(' ')[0], valor: c.valor, servico: servico(c.servicoId).descricao, data: c.venc, pix: estado.config.pix });
+    const t = C.montar(estado.config.modelos[c.modelo], { nome: cliente(c.clienteId).nome.split(' ')[0], valor: c.valor, servico: servico(c.servicoId).descricao, data: c.venc, pix: estado.config.pix });
+    const codigo = ativo() && P.pixDe(estado.config, c.valor);
+    return codigo ? t + '\nPix com o valor pronto: ' + linkPix(codigo) : t;
   }
   function enviar(cli, texto, aoEnviar) {
     if (!C.foneCompleto(cli.fone)) { formCliente(cli); avisar('Cadastre o WhatsApp com DDD para enviar.'); return; }
@@ -105,7 +252,7 @@
   function telaInicio() {
     const orcs = estado.orcamentos.filter(o => o.status === 'aberto');
     const vis = C.visitas(estado).filter(v => v.data === C.hoje()), mes = C.resumoMes(estado, C.hoje().slice(0, 7));
-    const dia = C.hoje(), t = C.totais(estado, dia), cob = C.cobrancasDeHoje(estado, dia), sum = C.sumidos(estado, dia);
+    const dia = C.hoje(), t = C.totais(estado, dia), cob = C.cobrancasDeHoje(estado, dia), nFila = P.fila(estado, dia).enviar.length, sum = C.sumidos(estado, dia);
     const agora = new Date(), hh = agora.getHours(), oi = hh < 5 || hh >= 18 ? 'Boa noite' : hh < 12 ? 'Bom dia' : 'Boa tarde';
     const total = h('strong', {}, C.dinheiro(t.receber));
     if (ultimoSaldo !== null && ultimoSaldo !== t.receber) V.contar(total, ultimoSaldo, t.receber, C.dinheiro);
@@ -121,6 +268,7 @@
       vis.length ? [h('h2', {}, 'Visitas de hoje'), vis.length > 1 ? h('div', { style: 'margin-bottom:8px' }, bt('Montar rota de hoje', verRota, 'largo')) : null, listaVisitas(vis)] : null,
       secaoAmanha(),
       h('h2', {}, 'Cobrar hoje' + (cob.length ? ` (${cob.length})` : '')),
+      nFila > 1 ? h('div', { style: 'margin-bottom:8px' }, btPro(`Cobrar todos (${nFila})`, () => ir('fila'), 'fila', 'largo')) : null,
       cob.length ? h('ul', { cls: 'lista' }, cob.map(c => h('li', {},
         h('div', { cls: 'linha' }, h('div', {}, nomeCom(cliente(c.clienteId)), h('div', { cls: 'suave' }, servico(c.servicoId).descricao), selo(c.venc < dia ? 'atrasado' : c.venc === dia ? 'hoje' : 'vencer', c.venc)), h('b', { cls: 'valor' }, C.dinheiro(c.valor))),
         h('div', { cls: 'acoes' }, bt('Já pagou', () => receber(c.servicoId, c.valor)), bt('Cobrar', () => cobrar(c), 'forte')))))
@@ -129,7 +277,7 @@
       orcs.length ? [h('h2', {}, `Orçamentos em aberto (${orcs.length})`), listaOrcamentos(orcs)] : null,
       h('h2', {}, 'Este mês'),
       h('div', { cls: 'cartao' }, h('div', { cls: 'numeros' }, [['Recebeu', mes.recebido], ['Gastou', mes.gasto], ['Sobrou', mes.sobrou]].map(([n, v]) => h('div', { cls: n === 'Sobrou' ? 'destaque' : '' }, h('span', { cls: 'suave' }, n), h('b', {}, C.dinheiro(v))))),
-        h('div', { cls: 'acoes duas' }, bt('Ganho por hora', () => ir('hora')), bt('Serviços prontos', () => ir('precos')), bt('Ver gastos', () => ir('gastos')), bt('Anotar gasto', () => formGasto(null)))),
+        h('div', { cls: 'acoes duas' }, bt('Ganho por hora', () => ir('hora')), bt('Serviços prontos', () => ir('precos')), bt('Ver gastos', () => ir('gastos')), bt('Anotar gasto', () => formGasto(null))), h('div', { cls: 'acoes' }, btPro('Fechar o mês', () => ir('mes'), 'mes', 'largo'))),
       sum.length ? [h('h2', {}, 'Clientes sumidos'), h('ul', { cls: 'lista' }, sum.map(({ cliente: c, ultimo }) => h('li', {},
         nomeCom(c), h('div', { cls: 'suave' }, `Último serviço: ${ultimo.descricao}, em ${C.dataBr(ultimo.data)}`),
         h('div', { cls: 'acoes' }, bt('Chamar no WhatsApp', () => convidar(c, ultimo), 'forte')))))] : null
@@ -322,7 +470,7 @@
         h('span', { cls: 'selo ' + (o.status === 'aprovado' ? 'pago' : aberto && o.validade < dia ? 'atrasado' : '') }, aberto ? (o.validade < dia ? 'Venceu em ' : 'Válido até ') + C.dataBr(o.validade) + (o.enviado ? '. Enviado em ' + C.dataBr(o.enviado) : '. Ainda não enviado') : N[o.status]),
         aberto ? h('div', { cls: 'acoes' }, bt('Aprovou', () => aprovar(o)), bt(o.enviado ? 'Enviar de novo' : 'Enviar', () => enviar(c, textoOrcamento(o), () => { o.enviado = C.hoje(); }), 'forte')) : null,
         h('div', { cls: 'acoes' }, aberto ? [bt('Editar', () => ir('orcamento', { orcId: o.id }), 'link'), bt('Não fechou', () => { o.status = 'recusado'; salvar(); desenhar(); avisar('Guardado na ficha do cliente.'); }, 'link')] : o.status === 'recusado' ? bt('Reabrir', () => { o.status = 'aberto'; salvar(); desenhar(); }, 'link') : null,
-          bt('Excluir', () => confirmar('Excluir orçamento?', `${c.nome}: ${o.descricao}.`, 'Excluir orçamento', () => { estado.orcamentos = estado.orcamentos.filter(x => x.id !== o.id); salvar(); desenhar(); }), 'link perigo')));
+          btPro('PDF', () => mandarPdf(P.pdfOrcamento(estado, o), 'orcamento', c.nome), 'pdf', 'link'), bt('Excluir', () => confirmar('Excluir orçamento?', `${c.nome}: ${o.descricao}.`, 'Excluir orçamento', () => { estado.orcamentos = estado.orcamentos.filter(x => x.id !== o.id); salvar(); desenhar(); }), 'link perigo')));
     }));
   }
   function aprovar(o) {
@@ -524,13 +672,14 @@
         return h('section', { cls: 'cartao' },
           h('div', { cls: 'linha' }, h('div', {}, h('b', {}, s.descricao), h('div', { cls: 'suave' }, 'Feito em ' + C.dataBr(s.data))), h('b', {}, C.dinheiro(x.total))),
           x.parcelas.map((p, i) => h('div', { cls: 'linha', style: 'margin-top:8px' }, h('span', {}, x.parcelas.length > 1 ? `${i + 1}ª parcela. ` : '', selo(p.situacao === 'pago' ? 'pago' : p.situacao, p.venc)), h('span', {}, p.saldo && p.saldo < p.valor ? `falta ${C.dinheiro(p.saldo)}` : C.dinheiro(p.valor)))),
-          pags.length ? h('div', { style: 'margin-top:12px' }, h('b', {}, 'Pagamentos'), pags.map(p => h('div', { cls: 'linha' }, h('span', { style: 'padding-top:9px' }, `${C.dataBr(p.data)}: ${C.dinheiro(p.valor)}`), bt('Desfazer', () => confirmar('Desfazer pagamento?', `${C.dinheiro(p.valor)} volta a constar como não pago.`, 'Desfazer pagamento', () => { C.desfazerPagamento(estado, p.id); salvar(); desenhar(); }), 'link')))) : null,
+          pags.length ? h('div', { style: 'margin-top:12px' }, h('b', {}, 'Pagamentos'), pags.map(p => h('div', { cls: 'linha' }, h('span', { style: 'padding-top:9px' }, `${C.dataBr(p.data)}: ${C.dinheiro(p.valor)}`), h('span', {}, btPro('Recibo', () => mandarPdf(P.pdfRecibo(estado, p), 'recibo', c.nome), 'pdf', 'link'), bt('Desfazer', () => confirmar('Desfazer pagamento?', `${C.dinheiro(p.valor)} volta a constar como não pago.`, 'Desfazer pagamento', () => { C.desfazerPagamento(estado, p.id); salvar(); desenhar(); }), 'link'))))) : null,
           gasto || s.minutos ? h('p', { cls: 'suave', style: 'margin:12px 0 0' }, [gasto ? `Gastos ${C.dinheiro(gasto)}. ` : '', `Lucro previsto ${C.dinheiro(x.total - gasto)}.`, s.minutos ? ` Em ${C.textoTempo(s.minutos)}, rende ${C.dinheiro(C.ganhoHora(estado, s).porHora)} por hora.` : ''].join('')) : null,
+          blocoFotos(s),
           x.aberta ? h('div', { cls: 'acoes' }, bt('Recebi', () => receber(s.id, x.aberta.saldo)), bt('Cobrar', () => cobrar(C.cobrancaDe(estado, s, x.aberta, dia)), 'forte')) : null,
-          h('div', { cls: 'acoes' }, bt('Editar serviço', () => ir('form', { servicoId: s.id }), 'link'), bt('Anotar gasto', () => formGasto(s.id), 'link'), bt('Excluir serviço', () => confirmar('Excluir serviço?', `"${s.descricao}" e os pagamentos e gastos dele serão apagados. Não dá para desfazer.`, 'Excluir serviço', () => { C.excluirServico(estado, s.id); salvar(); desenhar(); }), 'link perigo')));
+          h('div', { cls: 'acoes' }, bt('Editar serviço', () => ir('form', { servicoId: s.id }), 'link'), bt('Anotar gasto', () => formGasto(s.id), 'link'), bt('Excluir serviço', () => confirmar('Excluir serviço?', `"${s.descricao}" e os pagamentos e gastos dele serão apagados. Não dá para desfazer.`, 'Excluir serviço', () => { C.excluirServico(estado, s.id); apagarFotos([s.id]); salvar(); desenhar(); }), 'link perigo')));
       }) : h('div', { cls: 'vazio' }, 'Nenhum serviço cadastrado para este cliente.'),
       envios.length ? [h('h2', {}, 'Mensagens enviadas'), h('ul', { cls: 'lista' }, envios.map(e => h('li', { cls: 'linha' }, h('span', {}, e.etapa === 'convite' ? 'Convite para novo serviço' : 'Cobrança: ' + ((servico(e.servicoId) || {}).descricao || '')), h('span', {}, C.dataBr(e.data)))))] : null,
-      bt('Excluir cliente', () => confirmar('Excluir cliente?', `${c.nome}, os serviços, pagamentos, orçamentos, visitas e o histórico serão apagados. Não dá para desfazer.`, 'Excluir cliente', () => { C.excluirCliente(estado, c.id); salvar(); ir('clientes'); }), 'link perigo')
+      bt('Excluir cliente', () => confirmar('Excluir cliente?', `${c.nome}, os serviços, pagamentos, orçamentos, visitas e o histórico serão apagados. Não dá para desfazer.`, 'Excluir cliente', () => { apagarFotos(servs.map(s => s.id)); C.excluirCliente(estado, c.id); salvar(); ir('clientes'); }), 'link perigo')
     ];
   }
 
@@ -672,13 +821,16 @@
     } });
     const temas = h('div', { cls: 'tema', role: 'group', 'aria-label': 'Aparência' }, [['auto', 'Automático', 'ajustes'], ['claro', 'Claro', 'sol'], ['escuro', 'Escuro', 'lua']].map(([k, n, i]) =>
       h('button', { type: 'button', 'aria-pressed': String(Tema.ler() === k), onclick: ev => { Tema.mudar(k); [...temas.children].forEach(b => b.setAttribute('aria-pressed', String(b === ev.currentTarget))); } }, V.ic(i), n)));
-    return [h('h1', {}, 'Ajustes'),
+    return [h('h1', {}, 'Ajustes'), cartaoPro(),
       h('div', { cls: 'cartao' }, h('h2', { style: 'margin-top:0' }, 'Aparência'), temas, h('p', { cls: 'suave', style: 'margin:10px 0 0' }, 'No automático, o app segue o tema do celular.')),
       h('form', { cls: 'cartao', onsubmit: ev => {
         ev.preventDefault();
+        // Chave nova: o tipo e o nome precisam ser confirmados de novo.
+        const reconfirmar = c.pixTipo && c.pix !== pix.value.trim();
+        if (reconfirmar) c.pixTipo = '';
         Object.assign(c, { nome: nomeEu.value.trim(), pix: pix.value.trim(), diasAntes: +antes.value, diasDepois: +depois.value, mesesSumido: +meses.value });
         for (const k in ms) c.modelos[k] = ms[k].value.trim() || C.MODELOS[k];
-        if (salvar()) avisar('Ajustes salvos.'); desenhar();
+        if (salvar()) avisar(reconfirmar ? 'Salvo. Confirme a chave nova em Seu negócio para voltar o Pix com valor.' : 'Ajustes salvos.'); desenhar();
       } },
       h('label', {}, 'Seu primeiro nome', nomeEu),
       h('label', {}, 'Sua chave Pix', pix, h('span', { cls: 'dica' }, 'Aparece nas mensagens de cobrança.')),
@@ -692,7 +844,7 @@
         bt('Baixar cópia', () => {
           const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(estado)], { type: 'application/json' })), download: `dono-do-dia-${C.hoje()}.json` });
           document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-        }, 'forte'), h('p', { cls: 'suave', style: 'margin-top:12px' }, 'O arquivo contém nomes, telefones e dívidas. Guarde em lugar seguro.'), h('label', {}, 'Restaurar uma cópia', arq)),
+        }, 'forte'), h('p', { cls: 'suave', style: 'margin-top:12px' }, 'O arquivo contém nomes, telefones e dívidas. Guarde em lugar seguro. As fotos dos serviços não entram na cópia.'), h('label', {}, 'Restaurar uma cópia', arq)),
       h('h2', {}, 'Usar como aplicativo'),
       h('div', { cls: 'cartao' }, h('p', {}, 'Coloque o app na tela inicial antes de cadastrar clientes. No iPhone, o app instalado não enxerga o que foi cadastrado antes no Safari.'),
         h('p', {}, 'Android: abra no Chrome, toque nos três pontos e em Adicionar à tela inicial.'), h('p', {}, 'Atalho rápido no Android: segure o ícone do app e arraste "Falar" para a tela inicial. Você também pode compartilhar um texto ou localização de outro app e escolher Dono do Dia.'), h('p', {}, 'iPhone: abra no Safari, toque em Compartilhar e em Adicionar à Tela de Início.')),
@@ -700,16 +852,16 @@
   }
 
   function desenhar() {
-    const telas = { inicio: telaInicio, clientes: telaClientes, cliente: telaCliente, novo: telaNovo, form: telaForm, ajustes: telaAjustes, agenda: telaAgenda, visita: telaVisita, gastos: telaGastos, local: telaLocal, perto: telaPerto, hora: telaHora, repeticao: telaRepeticao, orcamento: telaOrcamento, rota: telaRota, precos: telaPrecos, boas: telaBoas };
+    const telas = { inicio: telaInicio, clientes: telaClientes, cliente: telaCliente, novo: telaNovo, form: telaForm, ajustes: telaAjustes, agenda: telaAgenda, visita: telaVisita, gastos: telaGastos, local: telaLocal, perto: telaPerto, hora: telaHora, repeticao: telaRepeticao, orcamento: telaOrcamento, rota: telaRota, precos: telaPrecos, boas: telaBoas, pro: telaPro, negocio: telaNegocio, fila: telaFila, mes: telaMes };
     if (C.gerarVisitas(estado, C.hoje())) salvar();
     tela.replaceChildren(...telas[ver.t]().flat(Infinity).filter(Boolean));
-    const ativo = { cliente: 'clientes', form: 'novo', local: 'novo', visita: 'agenda', gastos: 'inicio', perto: 'inicio', hora: 'inicio', precos: 'inicio', orcamento: 'inicio', rota: 'agenda', repeticao: 'agenda' }[ver.t] || ver.t;
-    $('menu').replaceChildren(...[['inicio', 'Início'], ['agenda', 'Agenda'], ['novo', 'Novo'], ['clientes', 'Clientes'], ['ajustes', 'Ajustes']].map(([k, t]) => h('button', { type: 'button', cls: k === 'novo' ? 'central' : null, 'aria-current': ativo === k ? 'page' : null, onclick: () => ir(k) }, h('span', {}, V.ic(k === 'novo' ? 'mic' : k)), t)));
+    const aba = { pro: 'ajustes', negocio: 'ajustes', fila: 'inicio', mes: 'inicio', cliente: 'clientes', form: 'novo', local: 'novo', visita: 'agenda', gastos: 'inicio', perto: 'inicio', hora: 'inicio', precos: 'inicio', orcamento: 'inicio', rota: 'agenda', repeticao: 'agenda' }[ver.t] || ver.t;
+    $('menu').replaceChildren(...[['inicio', 'Início'], ['agenda', 'Agenda'], ['novo', 'Novo'], ['clientes', 'Clientes'], ['ajustes', 'Ajustes']].map(([k, t]) => h('button', { type: 'button', cls: k === 'novo' ? 'central' : null, 'aria-current': aba === k ? 'page' : null, onclick: () => ir(k) }, h('span', {}, V.ic(k === 'novo' ? 'mic' : k)), t)));
     $('menu').hidden = ver.t === 'boas';
   }
   janela.addEventListener('click', ev => { if (ev.target === janela && !janela.querySelector('form')) fechar(); });
   // Outra aba mudou os dados: usa a versão mais nova para não sobrescrever.
-  window.addEventListener('storage', ev => { if (ev.key === CHAVE) { estado = carregar(); if (janela.open) fechar(); if (!['form', 'novo', 'ajustes', 'visita', 'local', 'orcamento', 'repeticao'].includes(ver.t)) desenhar(); } });
+  window.addEventListener('storage', ev => { if (ev.key === CHAVE) { estado = carregar(); if (janela.open) fechar(); if (!['form', 'novo', 'ajustes', 'visita', 'local', 'orcamento', 'repeticao', 'negocio'].includes(ver.t)) desenhar(); } });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && ['inicio', 'clientes', 'cliente', 'agenda', 'perto', 'rota'].includes(ver.t)) desenhar(); });
   estado = carregar();
   if (!estado.config.boasVindas && !estado.clientes.length) ver = { t: 'boas' };

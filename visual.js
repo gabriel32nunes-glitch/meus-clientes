@@ -22,6 +22,9 @@
     doc: '<path d="M6 3.500h8l4.500 4.500v12.500H6v-17ZM14 3.500V8h4.500M9.500 12.500h5.500M9.500 16h5.500"/>',
     repetir: '<path d="M4.500 11a7.500 7.500 0 0 1 13-4.500L20 9M20 4.500V9h-4.500M19.500 13a7.500 7.500 0 0 1-13 4.500L4 15M4 19.500V15h4.500"/>',
     etiqueta: '<path d="M3.500 12V4.500H11l9.500 9.500-7 7L3.500 12Z"/><circle cx="8" cy="9" r="1.200"/>',
+    foto: '<path d="M4 8h3.500L9 5.500h6L16.500 8H20v11.500H4V8Z"/><circle cx="12" cy="13.500" r="3.500"/>',
+    coroa: '<path d="M4.500 15 3.500 8l4.500 3 4-6.500 4 6.500 4.500-3-1 7M4.500 19h15"/><path d="M9 15a3 3 0 0 1 6 0"/>',
+    predio: '<path d="M4 20V9.500L5.500 4h13L20 9.500V20H4ZM4 9.500h16M9.500 20v-5.500h5V20"/>',
     sol: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600 7 7M17 17l1.400 1.400M18.400 5.600 17 7M7 17l-1.400 1.400"/>',
     lua: '<path d="M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10Z"/>',
     voltar: '<path d="m14.500 5-7 7 7 7"/>',
@@ -29,7 +32,7 @@
     martelo: '<path d="M14.700 6.300a4.300 4.300 0 0 1 5.500-1.300l-2.900 2.900 1.800 1.800L22 6.800a4.300 4.300 0 0 1-6.200 4.900L7.500 20a2.100 2.100 0 0 1-3-3l8.300-8.300a4.300 4.300 0 0 1 1.900-2.400Z" transform="translate(-1 0)"/>'
   };
   const ic = n => svg(`<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`);
-  const REGRAS = [[/^Voltar para/, 'voltar'], [/^Estou a caminho|^Montar rota|^Abrir|^Waze/, 'rota'], [/WhatsApp|^Cobrar( R|$)|^Oferecer|^Enviar|^Perguntar|^Salvar e enviar/, 'chat'], [/^Recebi|^Já pagou|^Registrar/, 'dinheiro'],
+  const REGRAS = [[/^Cobrar todos|^Abrir no WhatsApp/, 'chat'], [/^Enviar antes|^Foto/, 'foto'], [/PDF|^Recibo|^Fechar o mês/, 'doc'], [/^Dono do Dia Pro|^Conhecer o Pro/, 'coroa'], [/^Seu negócio/, 'predio'], [/^Enviei/, 'check'], [/^Voltar para/, 'voltar'], [/^Estou a caminho|^Montar rota|^Abrir|^Waze/, 'rota'], [/WhatsApp|^Cobrar( R|$)|^Oferecer|^Enviar|^Perguntar|^Salvar e enviar/, 'chat'], [/^Recebi|^Já pagou|^Registrar/, 'dinheiro'],
     [/^Google Maps|localização$|^Marcar onde|^Salvar este ponto/, 'pin'], [/perto de mim/, 'alvo'], [/^Cheguei|^Ganho por hora/, 'relogio'], [/^Terminei|^Confirmou|^Aprovou/, 'check'], [/^Novo |^Nova /, 'mais'],
     [/^Editar|^Remarcar/, 'editar'], [/^Excluir|^Apagar/, 'lixo'], [/gasto/i, 'gasto'], [/^Orça/, 'doc'], [/isita$|^Lembrete/, 'agenda'], [/prontos$/, 'etiqueta'], [/^Baixar/, 'baixar'], [/que se repete/, 'repetir'], [/^Serviço feito/, 'martelo']];
   const icone = texto => { const r = REGRAS.find(([re]) => re.test(texto)); return r ? ic(r[1]) : null; };

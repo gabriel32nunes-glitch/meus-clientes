@@ -194,3 +194,28 @@ nav [aria-current=page]:not(.central) span{transform:translateY(-1px)}
 @keyframes nascer{from{transform:translateY(60px)}}
 @keyframes festa{0%{opacity:0;transform:scale(.8)}16%,78%{opacity:1;transform:none}to{opacity:0;transform:translateY(-16px)}}
 @keyframes sumir{to{visibility:hidden}}
+
+/* Dono do Dia Pro */
+.tag{margin-left:2px;padding:2px 7px;border-radius:99px;background:var(--amarelo);color:#14241f;font-size:.68rem;font-weight:800;letter-spacing:.04em}
+.pro-topo{position:relative;padding:26px 20px;border-radius:24px;background:#0b4f43;color:#fff;text-align:center}
+.pro-topo .marca{width:84px;height:84px;background:none}.pro-topo h1{margin:4px 0 6px}.pro-topo p{margin:0 auto;max-width:32ch}
+.beneficios{list-style:none;margin:16px 0;padding:0}
+.beneficios li{display:flex;gap:14px;padding:14px 0;border-top:1px solid var(--linha)}.beneficios li:first-child{border:0}
+.beneficios .ic{flex:none;width:26px;height:26px;color:var(--verde)}
+.beneficios b,.beneficios span{display:block}
+.beneficios .escolhido b{color:var(--ok)}
+.planos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:16px 0}
+.planos button{flex-direction:column;gap:2px;padding:14px 8px;border-width:2px}
+.planos strong{font-size:1.35rem;letter-spacing:-.02em}.planos small{font-weight:500;color:var(--suave)}
+.planos [aria-pressed=true]{border-color:var(--verde);background:var(--claro)}
+.barra{height:12px;border-radius:99px;background:var(--linha);overflow:hidden;margin:10px 0}
+.barra i{display:block;height:100%;border-radius:99px;background:var(--ok)}.barra .perto{background:#d99a00}.barra .passou{background:var(--alerta)}
+.fotos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+.fotos button{padding:0;border:0;overflow:hidden;position:relative;aspect-ratio:1;border-radius:12px}
+.fotos img{width:100%;height:100%;object-fit:cover}
+.fotos span{position:absolute;left:6px;bottom:6px;padding:2px 8px;border-radius:99px;background:#0b4f43;color:#fff;font-size:.75rem}
+.foto-grande{display:block;max-width:100%;max-height:56vh;margin:auto;border-radius:12px}
+.arquivo{position:absolute;width:1px;height:1px;min-height:0;opacity:0;overflow:hidden}
+.mes{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}.mes h1{margin:0;font-size:1.3rem;text-align:center}
+.pagar h1{overflow-wrap:anywhere}.pagar strong{display:block;margin:0 0 16px;font-size:2rem;letter-spacing:-.03em}.pagar #rotulo{margin:0}.pagar ol{padding-left:22px}.pagar li{margin:8px 0}
+.pagar{padding-bottom:32px}#status{margin:12px 0 0;font-weight:600;color:var(--ok)}#status:empty{display:none}
