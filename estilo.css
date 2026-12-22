@@ -120,7 +120,9 @@ dialog h2{margin:0 0 12px;font-size:1.25rem}
 
 .boas{display:flex;flex-direction:column;min-height:calc(100dvh - 40px);text-align:center}
 main:has(.boas){padding-bottom:24px}
-.boas-topo{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px}
+.boas-topo{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:20px}
+.boas-topo b{flex:1;font-size:1.1rem;letter-spacing:-.01em}
+.rodape{text-align:center;margin:20px 0 0}
 .boas .ilus{max-width:300px;margin:auto}
 .boas h1{font-size:1.9rem;margin:24px 0 10px}
 .boas>p{max-width:36ch;margin:0 auto 20px;color:var(--suave);font-size:1.05rem}
@@ -134,6 +136,7 @@ main:has(.boas){padding-bottom:24px}
 #entrada .marca{width:132px;height:132px;background:none}
 #entrada b{font-size:2rem;font-weight:780;letter-spacing:-.03em}
 #entrada .entrada-marca>span{margin-top:4px;font-size:1.05rem}
+#entrada small{margin-top:14px;font-size:.93rem;opacity:.85}
 #entrada .cena{position:absolute;inset:auto 0 0;width:100%;height:min(60vh,63vw)}
 .festa{position:fixed;inset:0;z-index:15;display:grid;place-items:center;pointer-events:none}
 .festa>div{display:flex;flex-direction:column;align-items:center;padding:22px 34px 24px;border-radius:26px;background:var(--marca);color:#fff;box-shadow:0 24px 60px #0d1b1759}
@@ -169,6 +172,7 @@ nav [aria-current=page]:not(.central) span{transform:translateY(-1px)}
 #entrada .m-balao,.festa .m-balao{transform-box:fill-box;transform-origin:30% 100%;animation:pular .55s var(--mola) both}
 #entrada .m-check,.festa .m-check{stroke-dasharray:1;animation:riscar .4s .35s ease-out both}
 #entrada b{animation:subir .45s .45s var(--suaviza) both}#entrada .entrada-marca>span{animation:subir .45s .6s var(--suaviza) both}
+#entrada small{animation:assinar .45s .75s var(--suaviza) backwards}@keyframes assinar{from{opacity:0;transform:translateY(12px)}}
 #entrada .astro{animation:nascer 1.5s var(--suaviza) both}
 #entrada.sai{opacity:0;transform:scale(1.04);transition:opacity .4s,transform .45s}
 .festa>div{animation:festa 1.5s var(--suaviza) both}

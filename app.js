@@ -144,9 +144,9 @@
       ['dia', 'Seu dia no caminho certo', 'Visitas, rotas, orçamentos e gastos no mesmo lugar, até sem internet.']];
     const fim = () => { c.boasVindas = true; salvar(); ir('inicio'); };
     const pontos = h('div', { cls: 'pontos', role: 'img', 'aria-label': `Passo ${p + 1} de 4` }, [0, 1, 2, 3].map(i => h('i', { cls: i === p ? 'ativo' : '' })));
-    if (p < 3) return [h('section', { cls: 'boas' }, h('div', { cls: 'boas-topo' }, V.marca(), bt('Pular', fim, 'link')), V.ilus(passos[p][0]), h('h1', {}, passos[p][1]), h('p', {}, passos[p][2]), pontos, bt(p < 2 ? 'Continuar' : 'Quase lá', () => ir('boas', { passo: p + 1 }), 'forte largo'))];
+    if (p < 3) return [h('section', { cls: 'boas' }, h('div', { cls: 'boas-topo' }, V.marca(), h('b', {}, 'Dono do Dia'), bt('Pular', fim, 'link')), V.ilus(passos[p][0]), h('h1', {}, passos[p][1]), h('p', {}, passos[p][2]), pontos, bt(p < 2 ? 'Continuar' : 'Quase lá', () => ir('boas', { passo: p + 1 }), 'forte largo'))];
     const nome = h('input', { value: c.nome, maxlength: 40, autocomplete: 'given-name' }), pix = h('input', { value: c.pix, maxlength: 140, autocomplete: 'off' });
-    return [h('section', { cls: 'boas' }, h('div', { cls: 'boas-topo' }, V.marca(), bt('Pular', fim, 'link')), V.ilus('pronto'), h('h1', {}, 'Só para deixar com a sua cara'), h('p', {}, 'Fica guardado só neste aparelho. Dá para mudar depois em Ajustes.'),
+    return [h('section', { cls: 'boas' }, h('div', { cls: 'boas-topo' }, V.marca(), h('b', {}, 'Dono do Dia'), bt('Pular', fim, 'link')), V.ilus('pronto'), h('h1', {}, 'Só para deixar com a sua cara'), h('p', {}, 'Fica guardado só neste aparelho. Dá para mudar depois em Ajustes.'),
       h('form', { onsubmit: ev => { ev.preventDefault(); c.nome = nome.value.trim(); c.pix = pix.value.trim(); fim(); } }, h('label', {}, 'Seu primeiro nome', nome), h('label', {}, 'Sua chave Pix (opcional)', pix, h('span', { cls: 'dica' }, 'Vai nas mensagens de cobrança.')), pontos, h('button', { cls: 'forte largo' }, 'Começar')))];
   }
 
@@ -690,13 +690,13 @@
       h('h2', {}, 'Cópia de segurança'),
       h('div', { cls: 'cartao' }, h('p', {}, 'Seus dados ficam só neste navegador. Se você limpar os dados dele ou trocar de celular, perde tudo. Baixe uma cópia toda semana.'),
         bt('Baixar cópia', () => {
-          const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(estado)], { type: 'application/json' })), download: `clientes-${C.hoje()}.json` });
+          const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(estado)], { type: 'application/json' })), download: `dono-do-dia-${C.hoje()}.json` });
           document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
         }, 'forte'), h('p', { cls: 'suave', style: 'margin-top:12px' }, 'O arquivo contém nomes, telefones e dívidas. Guarde em lugar seguro.'), h('label', {}, 'Restaurar uma cópia', arq)),
       h('h2', {}, 'Usar como aplicativo'),
       h('div', { cls: 'cartao' }, h('p', {}, 'Coloque o app na tela inicial antes de cadastrar clientes. No iPhone, o app instalado não enxerga o que foi cadastrado antes no Safari.'),
-        h('p', {}, 'Android: abra no Chrome, toque nos três pontos e em Adicionar à tela inicial.'), h('p', {}, 'Atalho rápido no Android: segure o ícone do app e arraste "Falar" para a tela inicial. Você também pode compartilhar um texto ou localização de outro app e escolher Clientes.'), h('p', {}, 'iPhone: abra no Safari, toque em Compartilhar e em Adicionar à Tela de Início.')),
-      h('a', { cls: 'botao link', href: 'privacidade.html' }, 'Privacidade')];
+        h('p', {}, 'Android: abra no Chrome, toque nos três pontos e em Adicionar à tela inicial.'), h('p', {}, 'Atalho rápido no Android: segure o ícone do app e arraste "Falar" para a tela inicial. Você também pode compartilhar um texto ou localização de outro app e escolher Dono do Dia.'), h('p', {}, 'iPhone: abra no Safari, toque em Compartilhar e em Adicionar à Tela de Início.')),
+      h('a', { cls: 'botao link', href: 'privacidade.html' }, 'Privacidade'), h('p', { cls: 'rodape suave' }, h('b', {}, 'Dono do Dia'), ' da GK Virtual')];
   }
 
   function desenhar() {
