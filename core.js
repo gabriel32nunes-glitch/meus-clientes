@@ -11,7 +11,7 @@
   };
   const novoEstado = () => ({
     versao: 1,
-    config: { pix: '', diasAntes: 1, diasDepois: 3, mesesSumido: 6, avisoVoz: false, modelos: { ...MODELOS } },
+    config: { nome: '', boasVindas: false, pix: '', diasAntes: 1, diasDepois: 3, mesesSumido: 6, avisoVoz: false, modelos: { ...MODELOS } },
     clientes: [], servicos: [], pagamentos: [], cobrancas: [], agenda: [], gastos: [], anotacoes: [], orcamentos: [], repeticoes: []
   });
   let seq = 0;
@@ -290,6 +290,7 @@
   // Completa dados salvos por versões anteriores.
   function atualizar(s) {
     for (const k of ['agenda', 'gastos', 'anotacoes', 'orcamentos', 'repeticoes']) if (s[k] === undefined) s[k] = [];
+    if (s.config) { if (s.config.nome === undefined) s.config.nome = ''; if (s.config.boasVindas === undefined) s.config.boasVindas = false; }
     if (s.config && s.config.modelos) s.config.modelos = { ...MODELOS, ...s.config.modelos };
     if (Array.isArray(s.clientes)) for (const c of s.clientes) if (c) { if (c.endereco === undefined) c.endereco = ''; if (c.coord === undefined) c.coord = null; }
     if (Array.isArray(s.servicos)) for (const x of s.servicos) if (x && x.minutos === undefined) x.minutos = 0;
@@ -305,7 +306,7 @@
     if (!s || s.versao !== 1 || !s.config || !s.config.modelos) erro();
     for (const k of ['clientes', 'servicos', 'pagamentos', 'cobrancas', 'agenda', 'gastos', 'anotacoes', 'orcamentos', 'repeticoes']) if (!Array.isArray(s[k]) || s[k].some(x => !x || !str(x.id))) erro();
     const c = s.config, num = (x, a, b) => Number.isInteger(x) && x >= a && x <= b;
-    if (!str(c.pix) || !num(c.diasAntes, 0, 30) || !num(c.diasDepois, 1, 90) || !num(c.mesesSumido, 1, 36) || Object.keys(MODELOS).some(k => !str(c.modelos[k]))) erro();
+    if (!str(c.pix) || !str(c.nome) || typeof c.boasVindas !== 'boolean' || !num(c.diasAntes, 0, 30) || !num(c.diasDepois, 1, 90) || !num(c.mesesSumido, 1, 36) || Object.keys(MODELOS).some(k => !str(c.modelos[k]))) erro();
     const cs = new Set(s.clientes.map(x => x.id)), ss = new Set(s.servicos.map(x => x.id));
     if (s.clientes.some(x => !str(x.nome) || !str(x.fone) || !str(x.obs) || !str(x.endereco) || (x.coord !== null && !coordValida(x.coord)))) erro();
     if (s.servicos.some(x => !cs.has(x.clienteId) || !str(x.descricao) || !cent(x.minutos) || !dataValida(x.data) || !Array.isArray(x.parcelas) || !x.parcelas.length || x.parcelas.some(p => !p || !str(p.id) || !cent(p.valor) || !dataValida(p.venc)))) erro();

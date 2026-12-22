@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const C = Core, CHAVE = 'autonomo-v1';
+  const C = Core, V = Visual, CHAVE = 'autonomo-v1';
   const $ = x => document.getElementById(x);
   const tela = $('tela'), janela = $('janela');
   let estado, ver = { t: 'inicio' }, busca = '', filtro = 'todos', relogio;
@@ -16,7 +16,19 @@
     e.append(...filhos.flat(Infinity).filter(x => x != null && x !== false));
     return e;
   }
-  const bt = (txt, fn, cls) => h('button', { type: 'button', cls, onclick: fn }, txt);
+  const bt = (txt, fn, cls) => h('button', { type: 'button', cls, onclick: fn }, V.icone(txt), txt);
+  function avatar(c) {
+    const p = c.nome.trim().split(/\s+/), [fundo, cor] = V.cores(c.nome);
+    return h('span', { cls: 'avatar', style: `background:${fundo};color:${cor}`, 'aria-hidden': 'true' }, (Array.from(p[0])[0] + (p.length > 1 ? Array.from(p[p.length - 1])[0] : '')).toUpperCase());
+  }
+  const nomeCom = c => h('b', { cls: 'pessoa' }, avatar(c), c.nome);
+  const vazio = (i, txt) => h('div', { cls: 'vazio' }, V.ilus(i), h('p', {}, txt));
+  // Confirmação rápida na tela, sem travar o uso.
+  function comemorar(valor) {
+    document.querySelectorAll('.festa').forEach(e => e.remove());
+    const e = h('div', { cls: 'festa', 'aria-hidden': 'true' }, h('div', {}, V.marca(), h('b', {}, C.dinheiro(valor)), 'recebido'));
+    document.body.append(e); setTimeout(() => e.remove(), 1500);
+  }
   function avisar(t) { $('aviso').textContent = t; clearTimeout(relogio); relogio = setTimeout(() => { $('aviso').textContent = ''; }, 4500); }
 
   function carregar() {
@@ -45,7 +57,13 @@
   function confirmar(titulo, texto, acao, fn) {
     abrir(titulo, h('p', {}, texto), h('div', { cls: 'acoes' }, bt('Cancelar', fechar), bt(acao, () => { fechar(); fn(); }, 'perigo')));
   }
-  function ir(t, extra) { pararVoz(); ver = { t, ...extra }; desenhar(); window.scrollTo(0, 0); }
+  let fimEntrada;
+  function ir(t, extra) {
+    pararVoz(); ver = { t, ...extra };
+    tela.classList.remove('entra'); desenhar(); window.scrollTo(0, 0);
+    void tela.offsetWidth; tela.classList.add('entra');
+    clearTimeout(fimEntrada); fimEntrada = setTimeout(() => tela.classList.remove('entra'), 700);
+  }
 
   const NOMES = { pago: 'Tudo pago', atrasado: 'Atrasado', hoje: 'Vence hoje', vencer: 'A vencer', novo: 'Sem serviços' };
   function selo(sit, venc) {
@@ -77,37 +95,59 @@
       h('form', { onsubmit: ev => {
         ev.preventDefault();
         try { C.pagar(estado, sid, C.lerDinheiro(valor.value), data.value); } catch (e) { erro.textContent = e.message; return; }
-        salvar(); fechar(); desenhar(); avisar('Pagamento registrado.');
+        salvar(); fechar(); desenhar(); avisar('Pagamento registrado.'); comemorar(C.lerDinheiro(valor.value));
       } }, h('label', {}, 'Quanto recebeu (R$)', valor), h('label', {}, 'Quando', data), erro,
       h('div', { cls: 'acoes' }, bt('Cancelar', fechar), h('button', { cls: 'forte' }, 'Salvar pagamento'))));
   }
 
   /* ---------- Início ---------- */
+  let ultimoSaldo = null;
   function telaInicio() {
     const orcs = estado.orcamentos.filter(o => o.status === 'aberto');
     const vis = C.visitas(estado).filter(v => v.data === C.hoje()), mes = C.resumoMes(estado, C.hoje().slice(0, 7));
     const dia = C.hoje(), t = C.totais(estado, dia), cob = C.cobrancasDeHoje(estado, dia), sum = C.sumidos(estado, dia);
+    const agora = new Date(), hh = agora.getHours(), oi = hh < 5 || hh >= 18 ? 'Boa noite' : hh < 12 ? 'Bom dia' : 'Boa tarde';
+    const total = h('strong', {}, C.dinheiro(t.receber));
+    if (ultimoSaldo !== null && ultimoSaldo !== t.receber) V.contar(total, ultimoSaldo, t.receber, C.dinheiro);
+    ultimoSaldo = t.receber;
+    const atalho = (i, txt, fn) => h('button', { type: 'button', cls: 'atalho', onclick: fn }, h('span', {}, V.ic(i)), txt);
     return [
-      h('section', { cls: 'saldo' }, 'Você tem a receber', h('strong', {}, C.dinheiro(t.receber)), t.atrasado ? h('span', { cls: 'atraso' }, C.dinheiro(t.atrasado) + ' em atraso') : null),
-      bt('Falar ou anotar', () => ir('novo'), 'falar'),
-      estado.clientes.some(c => c.coord) ? bt('Quem está perto de mim?', verPerto, 'largo') : null,
+      h('header', { cls: 'topo' }, h('div', {}, h('h1', {}, oi + (estado.config.nome ? ', ' + estado.config.nome : '')), h('p', { cls: 'suave' }, agora.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }))), V.marca()),
+      h('section', { cls: 'saldo ' + V.periodo(hh) }, V.cena(hh), h('div', { cls: 'saldo-texto' }, 'Você tem a receber', total, t.atrasado ? h('span', { cls: 'atraso' }, C.dinheiro(t.atrasado) + ' em atraso') : null)),
+      h('button', { type: 'button', cls: 'falar', onclick: () => ir('novo') }, h('span', { cls: 'falar-mic' }, V.ic('mic')), h('span', {}, h('b', {}, 'Falar ou anotar'), h('small', {}, 'Serviço, visita, orçamento ou lembrete'))),
+      h('div', { cls: 'atalhos' }, atalho('martelo', 'Serviço', () => ir('form', { dados: {} })), atalho('agenda', 'Visita', () => ir('visita', { dados: {} })), atalho('doc', 'Orçamento', () => ir('orcamento', { dados: {} })), atalho('gasto', 'Gasto', () => formGasto(null))),
       estado.anotacoes.length ? [h('h2', {}, 'Para organizar'), h('ul', { cls: 'lista' }, estado.anotacoes.map(a => h('li', {}, h('div', { style: 'white-space:pre-wrap;overflow-wrap:anywhere' }, a.texto), h('div', { cls: 'suave' }, C.dataBr(a.data)),
         h('div', { cls: 'acoes' }, bt('Apagar', () => confirmar('Apagar anotação?', a.texto, 'Apagar anotação', () => { apagarNota(a.id); salvar(); desenhar(); })), bt('Organizar', () => entender(a.texto, a.id), 'forte')))))] : null,
       vis.length ? [h('h2', {}, 'Visitas de hoje'), vis.length > 1 ? h('div', { style: 'margin-bottom:8px' }, bt('Montar rota de hoje', verRota, 'largo')) : null, listaVisitas(vis)] : null,
       secaoAmanha(),
       h('h2', {}, 'Cobrar hoje' + (cob.length ? ` (${cob.length})` : '')),
       cob.length ? h('ul', { cls: 'lista' }, cob.map(c => h('li', {},
-        h('div', { cls: 'linha' }, h('div', {}, h('b', {}, cliente(c.clienteId).nome), h('div', { cls: 'suave' }, servico(c.servicoId).descricao), selo(c.venc < dia ? 'atrasado' : c.venc === dia ? 'hoje' : 'vencer', c.venc)), h('b', {}, C.dinheiro(c.valor))),
-        h('div', { cls: 'acoes' }, bt('Já pagou', () => receber(c.servicoId, c.valor)), bt('Cobrar no WhatsApp', () => cobrar(c), 'forte')))))
-        : h('div', { cls: 'vazio' }, estado.servicos.length ? 'Nenhuma cobrança para hoje.' : 'Cadastre um serviço e as cobranças aparecem aqui no dia certo.'),
+        h('div', { cls: 'linha' }, h('div', {}, nomeCom(cliente(c.clienteId)), h('div', { cls: 'suave' }, servico(c.servicoId).descricao), selo(c.venc < dia ? 'atrasado' : c.venc === dia ? 'hoje' : 'vencer', c.venc)), h('b', { cls: 'valor' }, C.dinheiro(c.valor))),
+        h('div', { cls: 'acoes' }, bt('Já pagou', () => receber(c.servicoId, c.valor)), bt('Cobrar', () => cobrar(c), 'forte')))))
+        : estado.servicos.length ? vazio('pronto', 'Nenhuma cobrança para hoje.') : vazio('cobrar', 'Cadastre um serviço e as cobranças aparecem aqui no dia certo.'),
+      estado.clientes.some(c => c.coord) ? bt('Quem está perto de mim?', verPerto, 'largo') : null,
       orcs.length ? [h('h2', {}, `Orçamentos em aberto (${orcs.length})`), listaOrcamentos(orcs)] : null,
       h('h2', {}, 'Este mês'),
-      h('div', { cls: 'cartao' }, h('div', { cls: 'linha' }, h('span', {}, 'Recebeu'), h('span', {}, C.dinheiro(mes.recebido))), h('div', { cls: 'linha' }, h('span', {}, 'Gastou'), h('span', {}, C.dinheiro(mes.gasto))), h('div', { cls: 'linha' }, h('b', {}, 'Sobrou'), h('b', {}, C.dinheiro(mes.sobrou))),
-        h('div', { cls: 'acoes' }, bt('Ganho por hora', () => ir('hora')), bt('Meus serviços prontos', () => ir('precos')), bt('Ver gastos', () => ir('gastos')), bt('Anotar gasto', () => formGasto(null)))),
+      h('div', { cls: 'cartao' }, h('div', { cls: 'numeros' }, [['Recebeu', mes.recebido], ['Gastou', mes.gasto], ['Sobrou', mes.sobrou]].map(([n, v]) => h('div', { cls: n === 'Sobrou' ? 'destaque' : '' }, h('span', { cls: 'suave' }, n), h('b', {}, C.dinheiro(v))))),
+        h('div', { cls: 'acoes duas' }, bt('Ganho por hora', () => ir('hora')), bt('Serviços prontos', () => ir('precos')), bt('Ver gastos', () => ir('gastos')), bt('Anotar gasto', () => formGasto(null)))),
       sum.length ? [h('h2', {}, 'Clientes sumidos'), h('ul', { cls: 'lista' }, sum.map(({ cliente: c, ultimo }) => h('li', {},
-        h('b', {}, c.nome), h('div', { cls: 'suave' }, `Último serviço: ${ultimo.descricao}, em ${C.dataBr(ultimo.data)}`),
+        nomeCom(c), h('div', { cls: 'suave' }, `Último serviço: ${ultimo.descricao}, em ${C.dataBr(ultimo.data)}`),
         h('div', { cls: 'acoes' }, bt('Chamar no WhatsApp', () => convidar(c, ultimo), 'forte')))))] : null
     ];
+  }
+
+  /* ---------- Boas-vindas ---------- */
+  function telaBoas() {
+    const c = estado.config, p = ver.passo || 0;
+    const passos = [['voz', 'Fale e pronto', 'Diga "Fiz a pia da Carla, 580, vence dia 10". O app organiza cliente, valor e data. Você só confere.'],
+      ['cobrar', 'Receba sem constrangimento', 'No dia certo, a mensagem de cobrança aparece pronta. Você toca e envia pelo seu WhatsApp.'],
+      ['dia', 'Seu dia no caminho certo', 'Visitas, rotas, orçamentos e gastos no mesmo lugar, até sem internet.']];
+    const fim = () => { c.boasVindas = true; salvar(); ir('inicio'); };
+    const pontos = h('div', { cls: 'pontos', role: 'img', 'aria-label': `Passo ${p + 1} de 4` }, [0, 1, 2, 3].map(i => h('i', { cls: i === p ? 'ativo' : '' })));
+    if (p < 3) return [h('section', { cls: 'boas' }, h('div', { cls: 'boas-topo' }, V.marca(), bt('Pular', fim, 'link')), V.ilus(passos[p][0]), h('h1', {}, passos[p][1]), h('p', {}, passos[p][2]), pontos, bt(p < 2 ? 'Continuar' : 'Quase lá', () => ir('boas', { passo: p + 1 }), 'forte largo'))];
+    const nome = h('input', { value: c.nome, maxlength: 40, autocomplete: 'given-name' }), pix = h('input', { value: c.pix, maxlength: 140, autocomplete: 'off' });
+    return [h('section', { cls: 'boas' }, h('div', { cls: 'boas-topo' }, V.marca(), bt('Pular', fim, 'link')), V.ilus('pronto'), h('h1', {}, 'Só para deixar com a sua cara'), h('p', {}, 'Fica guardado só neste aparelho. Dá para mudar depois em Ajustes.'),
+      h('form', { onsubmit: ev => { ev.preventDefault(); c.nome = nome.value.trim(); c.pix = pix.value.trim(); fim(); } }, h('label', {}, 'Seu primeiro nome', nome), h('label', {}, 'Sua chave Pix (opcional)', pix, h('span', { cls: 'dica' }, 'Vai nas mensagens de cobrança.')), pontos, h('button', { cls: 'forte largo' }, 'Começar')))];
   }
 
   /* ---------- Perto de você, tempo e histórico ---------- */
@@ -136,7 +176,7 @@
           h('div', {}, x.motivo === 'deve' ? `Deve ${C.dinheiro(x.valor)} já vencidos ou vencendo hoje.` : `Último serviço: ${x.ultimo.descricao}, em ${C.dataBr(x.ultimo.data)}.`),
           cobrado ? h('div', { cls: 'selo pago' }, 'Mensagem enviada hoje') : null, rotas(x.cliente),
           h('div', { cls: 'acoes' }, bt('Ver cliente', () => ir('cliente', { id: x.cliente.id })), x.motivo === 'deve' ? bt('Cobrar ' + C.dinheiro(x.cobranca.valor), () => cobrar(x.cobranca), 'forte') : bt('Oferecer serviço', () => convidar(x.cliente, x.ultimo), 'forte')));
-      }))] : h('div', { cls: 'vazio' }, 'Ninguém devendo ou sumido a até 5 km daqui.'),
+      }))] : vazio('pronto', 'Ninguém devendo ou sumido a até 5 km daqui.'),
       sem ? h('p', { cls: 'suave', style: 'margin-top:12px' }, `${sem} ${sem === 1 ? 'cliente está' : 'clientes estão'} sem ponto no mapa e não ${sem === 1 ? 'aparece' : 'aparecem'} aqui. Marque o ponto quando estiver lá.`) : null];
   }
   function telaHora() {
@@ -144,7 +184,7 @@
     return [bt('Voltar para o início', () => ir('inicio'), 'link'), h('h1', {}, 'Ganho por hora'),
       r.length ? [h('p', {}, 'Sua média é ', h('b', {}, C.dinheiro(media) + ' por hora'), ', já sem os gastos anotados em cada serviço.'), h('ul', { cls: 'lista' }, r.map(x => h('li', { cls: 'semborda' }, h('button', { type: 'button', cls: 'item linha', onclick: () => ir('cliente', { id: x.servico.clienteId }) },
         h('span', {}, h('b', {}, x.servico.descricao), h('br'), h('span', { cls: 'suave' }, `${cliente(x.servico.clienteId).nome}, ${C.textoTempo(x.servico.minutos)}`), r.length > 2 && x.porHora < media * .6 ? [h('br'), h('span', { cls: 'selo atrasado' }, 'Bem abaixo da sua média')] : null), h('b', {}, C.dinheiro(x.porHora) + '/h')))))]
-        : h('div', { cls: 'vazio' }, 'Nas visitas, toque em Cheguei e Terminei. Aqui aparece quanto cada serviço rendeu por hora.')];
+        : vazio('dia', 'Nas visitas, toque em Cheguei e Terminei. Aqui aparece quanto cada serviço rendeu por hora.')];
   }
   function campoTempo(min) {
     const hh = h('input', { type: 'number', min: 0, max: 999, inputmode: 'numeric', value: min ? Math.floor(min / 60) : '' }), mm = h('input', { type: 'number', min: 0, max: 59, inputmode: 'numeric', value: min ? min % 60 : '' });
@@ -187,22 +227,22 @@
 
   /* ---------- Rotas, agenda, gastos e anotações ---------- */
   const apagarNota = id => { estado.anotacoes = estado.anotacoes.filter(a => a.id !== id); };
-  const externo = (txt, url, cls) => h('a', { cls: 'botao ' + (cls || ''), href: url, target: '_blank', rel: 'noopener noreferrer' }, txt);
+  const externo = (txt, url, cls) => h('a', { cls: 'botao ' + (cls || ''), href: url, target: '_blank', rel: 'noopener noreferrer' }, V.icone(txt), txt);
   function rotas(c) {
     const r = C.rotas(c);
-    return r && h('div', { cls: 'acoes' }, externo('Google Maps', r.maps), r.waze ? externo('Waze', r.waze) : null);
+    return r && h('div', { cls: 'acoes mapas' }, externo('Google Maps', r.maps), r.waze ? externo('Waze', r.waze) : null);
   }
   const horaVisita = v => v.hora || 'Sem hora';
   function listaVisitas(vs) {
     const dia = C.hoje();
     return h('ul', { cls: 'lista' }, vs.map(v => {
       const c = cliente(v.clienteId), quando = v.data === dia ? 'Hoje' : v.data === C.maisDias(dia, 1) ? 'Amanhã' : C.dataBr(v.data), rep = estado.repeticoes.find(r => r.id === v.repId);
-      return h('li', {}, h('div', { cls: 'linha' }, h('div', {}, h('b', {}, c.nome), h('div', { cls: 'suave' }, v.descricao + (rep ? `. ${C.FREQ[rep.freq]}` : '')), v.confirmada ? h('span', { cls: 'selo pago' }, 'Confirmada') : null), h('div', {}, h('b', {}, horaVisita(v)), h('div', { cls: v.data < dia ? 'selo atrasado' : 'suave' }, quando))),
+      return h('li', {}, h('div', { cls: 'linha' }, h('div', {}, nomeCom(c), h('div', { cls: 'suave' }, v.descricao + (rep ? `. ${C.FREQ[rep.freq]}` : '')), v.confirmada ? h('span', { cls: 'selo pago' }, 'Confirmada') : null), h('div', {}, h('b', {}, horaVisita(v)), h('div', { cls: v.data < dia ? 'selo atrasado' : 'suave' }, quando))),
         rotas(c) || h('div', { cls: 'acoes' }, bt('Adicionar localização', () => formCliente(c))),
         h('div', { cls: 'acoes' }, bt('Estou a caminho', () => enviar(c, C.montar(estado.config.modelos.caminho, { nome: c.nome.split(' ')[0], servico: v.descricao, data: v.data, hora: v.hora, pix: estado.config.pix }))),
           v.inicio ? bt('Terminei', () => terminar(v), 'forte') : bt('Cheguei', () => cheguei(v), 'forte')),
         v.inicio ? h('p', { cls: 'selo pago', style: 'margin:8px 0 0' }, 'Em andamento desde ' + new Date(v.inicio).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })) : null,
-        h('div', { cls: 'acoes' }, v.inicio ? bt('Zerar tempo', () => confirmar('Zerar o tempo?', 'A contagem desta visita será apagada.', 'Zerar tempo', () => { v.inicio = null; salvar(); desenhar(); }), 'link') : bt('Concluir', () => terminar(v), 'link'), externo('Lembrete no Google Agenda', C.linkCalendario(v, c), 'link'), bt(rep ? 'Remarcar' : 'Editar', () => ir('visita', { visitaId: v.id }), 'link'),
+        h('div', { cls: 'acoes' }, v.inicio ? bt('Zerar tempo', () => confirmar('Zerar o tempo?', 'A contagem desta visita será apagada.', 'Zerar tempo', () => { v.inicio = null; salvar(); desenhar(); }), 'link') : bt('Concluir', () => terminar(v), 'link'), externo('Lembrete', C.linkCalendario(v, c), 'link'), bt(rep ? 'Remarcar' : 'Editar', () => ir('visita', { visitaId: v.id }), 'link'),
           bt(rep ? 'Pular esta vez' : 'Excluir', () => confirmar(rep ? 'Pular esta vez?' : 'Excluir visita?', `${c.nome}, ${C.dataBr(v.data)}.${rep ? ' As próximas continuam.' : ''}`, rep ? 'Pular' : 'Excluir visita', () => { estado.agenda = estado.agenda.filter(x => x.id !== v.id); salvar(); desenhar(); }), 'link perigo')));
     }));
   }
@@ -211,7 +251,7 @@
     return [h('div', { cls: 'linha' }, h('h1', {}, 'Agenda'), bt('Nova visita', () => ir('visita', { dados: {} }))),
       deHoje.length > 1 ? bt('Montar rota de hoje', verRota, 'largo') : null,
       vs.length ? [grupo('Não concluídas', vs.filter(v => v.data < dia)), grupo('Hoje', deHoje), grupo('Próximas', vs.filter(v => v.data > dia))]
-        : h('div', { cls: 'vazio' }, 'Nenhuma visita marcada. Em Novo, diga: "Visitar a Carla amanhã às 14h".'),
+        : vazio('dia', 'Nenhuma visita marcada. Em Novo, diga: "Visitar a Carla amanhã às 14h".'),
       h('div', { cls: 'linha' }, h('h2', {}, 'Serviços que se repetem'), h('div', { style: 'padding-top:16px' }, bt('Nova repetição', () => ir('repeticao', { dados: {} }), 'link'))),
       estado.repeticoes.length ? h('ul', { cls: 'lista' }, estado.repeticoes.map(r => h('li', {}, h('div', { cls: 'linha' }, h('div', {}, h('b', {}, cliente(r.clienteId).nome), h('div', { cls: 'suave' }, `${r.descricao}. ${textoRep(r)}`)), h('b', {}, C.dinheiro(r.valor))),
         h('div', { cls: 'acoes' }, bt('Editar', () => ir('repeticao', { repId: r.id }), 'link'), bt('Encerrar', () => confirmar('Encerrar repetição?', `As próximas visitas de ${cliente(r.clienteId).nome} para este serviço saem da agenda. O que já foi feito continua.`, 'Encerrar', () => { C.encerrarRepeticao(estado, r.id, C.hoje()); salvar(); desenhar(); }), 'link perigo')))))
@@ -278,9 +318,9 @@
     const dia = C.hoje(), N = { aprovado: 'Aprovado', recusado: 'Não fechou' };
     return h('ul', { cls: 'lista' }, l.map(o => {
       const c = cliente(o.clienteId), aberto = o.status === 'aberto';
-      return h('li', {}, h('div', { cls: 'linha' }, h('div', {}, h('b', {}, c.nome), h('div', { cls: 'suave' }, o.descricao)), h('b', {}, C.dinheiro(o.valor))),
+      return h('li', {}, h('div', { cls: 'linha' }, h('div', {}, nomeCom(c), h('div', { cls: 'suave' }, o.descricao)), h('b', {}, C.dinheiro(o.valor))),
         h('span', { cls: 'selo ' + (o.status === 'aprovado' ? 'pago' : aberto && o.validade < dia ? 'atrasado' : '') }, aberto ? (o.validade < dia ? 'Venceu em ' : 'Válido até ') + C.dataBr(o.validade) + (o.enviado ? '. Enviado em ' + C.dataBr(o.enviado) : '. Ainda não enviado') : N[o.status]),
-        aberto ? h('div', { cls: 'acoes' }, bt('Aprovou', () => aprovar(o)), bt(o.enviado ? 'Enviar de novo' : 'Enviar no WhatsApp', () => enviar(c, textoOrcamento(o), () => { o.enviado = C.hoje(); }), 'forte')) : null,
+        aberto ? h('div', { cls: 'acoes' }, bt('Aprovou', () => aprovar(o)), bt(o.enviado ? 'Enviar de novo' : 'Enviar', () => enviar(c, textoOrcamento(o), () => { o.enviado = C.hoje(); }), 'forte')) : null,
         h('div', { cls: 'acoes' }, aberto ? [bt('Editar', () => ir('orcamento', { orcId: o.id }), 'link'), bt('Não fechou', () => { o.status = 'recusado'; salvar(); desenhar(); avisar('Guardado na ficha do cliente.'); }, 'link')] : o.status === 'recusado' ? bt('Reabrir', () => { o.status = 'aberto'; salvar(); desenhar(); }, 'link') : null,
           bt('Excluir', () => confirmar('Excluir orçamento?', `${c.nome}: ${o.descricao}.`, 'Excluir orçamento', () => { estado.orcamentos = estado.orcamentos.filter(x => x.id !== o.id); salvar(); desenhar(); }), 'link perigo')));
     }));
@@ -321,9 +361,9 @@
     const ok = l.filter(v => v.confirmada).length;
     return [h('h2', {}, `Confirmar amanhã (${ok} de ${l.length})`), h('ul', { cls: 'lista' }, l.map(v => {
       const c = cliente(v.clienteId);
-      return h('li', {}, h('div', { cls: 'linha' }, h('div', {}, h('b', {}, c.nome), h('div', { cls: 'suave' }, v.descricao), v.confirmada ? h('span', { cls: 'selo pago' }, 'Confirmada') : v.avisada ? h('span', { cls: 'selo hoje' }, 'Esperando resposta') : null), h('b', {}, horaVisita(v))),
+      return h('li', {}, h('div', { cls: 'linha' }, h('div', {}, nomeCom(c), h('div', { cls: 'suave' }, v.descricao), v.confirmada ? h('span', { cls: 'selo pago' }, 'Confirmada') : v.avisada ? h('span', { cls: 'selo hoje' }, 'Esperando resposta') : null), h('b', {}, horaVisita(v))),
         v.confirmada ? null : h('div', { cls: 'acoes' }, bt('Confirmou', () => { v.confirmada = true; salvar(); desenhar(); }), v.avisada ? bt('Não pode, remarcar', () => ir('visita', { visitaId: v.id })) : null,
-          bt(v.avisada ? 'Perguntar de novo' : 'Perguntar no WhatsApp', () => enviar(c, C.montar(estado.config.modelos.confirmar, { nome: c.nome.split(' ')[0], servico: v.descricao, data: v.data, hora: v.hora, pix: estado.config.pix }), () => { v.avisada = C.hoje(); }), v.avisada ? '' : 'forte')));
+          bt(v.avisada ? 'Perguntar de novo' : 'Perguntar', () => enviar(c, C.montar(estado.config.modelos.confirmar, { nome: c.nome.split(' ')[0], servico: v.descricao, data: v.data, hora: v.hora, pix: estado.config.pix }), () => { v.avisada = C.hoje(); }), v.avisada ? '' : 'forte')));
     }))];
   }
   function verRota(ev) {
@@ -385,7 +425,7 @@
     const gs = [...estado.gastos].sort((a, b) => b.data.localeCompare(a.data));
     return [bt('Voltar para o início', () => ir('inicio'), 'link'), h('div', { cls: 'linha' }, h('h1', {}, 'Gastos'), bt('Anotar gasto', () => formGasto(null))),
       gs.length ? h('ul', { cls: 'lista' }, gs.map(g => h('li', { cls: 'linha' }, h('div', {}, h('b', {}, g.descricao), h('div', { cls: 'suave' }, C.dataBr(g.data) + (g.servicoId ? ', ' + servico(g.servicoId).descricao : ''))),
-        h('div', {}, C.dinheiro(g.valor), h('br'), bt('Excluir', () => confirmar('Excluir gasto?', `${g.descricao}, ${C.dinheiro(g.valor)}.`, 'Excluir gasto', () => { estado.gastos = estado.gastos.filter(x => x.id !== g.id); salvar(); desenhar(); }), 'link perigo'))))) : h('div', { cls: 'vazio' }, 'Nenhum gasto anotado.')];
+        h('div', {}, C.dinheiro(g.valor), h('br'), bt('Excluir', () => confirmar('Excluir gasto?', `${g.descricao}, ${C.dinheiro(g.valor)}.`, 'Excluir gasto', () => { estado.gastos = estado.gastos.filter(x => x.id !== g.id); salvar(); desenhar(); }), 'link perigo'))))) : vazio('pronto', 'Nenhum gasto anotado.')];
   }
   function entender(frase, notaId) {
     if (C.lerCoord(frase) || /https:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps)\//.test(frase)) return ir('local', { frase, notaId });
@@ -423,8 +463,8 @@
         .filter(({ c, r }) => C.semAcento(c.nome).includes(q) && (filtro === 'todos' || r.situacao === filtro || (filtro === 'vencer' && r.situacao === 'hoje')))
         .sort((a, b) => a.c.nome.localeCompare(b.c.nome, 'pt-BR'));
       lista.replaceChildren(itens.length ? h('ul', { cls: 'lista' }, itens.map(({ c, r }) => h('li', { cls: 'semborda' },
-        h('button', { type: 'button', cls: 'item linha', onclick: () => ir('cliente', { id: c.id }) }, h('span', {}, h('b', {}, c.nome), h('br'), selo(r.situacao, r.proxima && r.proxima.venc)), h('b', {}, C.dinheiro(r.saldo))))))
-        : h('div', { cls: 'vazio' }, estado.clientes.length ? 'Nenhum cliente encontrado.' : 'Você ainda não tem clientes. Cadastre o primeiro ou fale um serviço.'));
+        h('button', { type: 'button', cls: 'item linha', onclick: () => ir('cliente', { id: c.id }) }, h('span', {}, nomeCom(c), h('br'), selo(r.situacao, r.proxima && r.proxima.venc)), h('b', {}, C.dinheiro(r.saldo))))))
+        : vazio('pessoas', estado.clientes.length ? 'Nenhum cliente encontrado.' : 'Você ainda não tem clientes. Cadastre o primeiro ou fale um serviço.'));
     };
     const fs = h('div', { cls: 'filtros' }, [['todos', 'Todos'], ['atrasado', 'Atrasados'], ['vencer', 'A vencer'], ['pago', 'Tudo pago']].map(([k, n]) =>
       h('button', { type: 'button', 'aria-pressed': String(filtro === k), onclick: ev => { filtro = k; [...fs.children].forEach(b => b.setAttribute('aria-pressed', String(b === ev.currentTarget))); pintar(); } }, n)));
@@ -466,7 +506,7 @@
     const visitas = C.visitas(estado).filter(v => v.clienteId === c.id), orcs = estado.orcamentos.filter(o => o.clienteId === c.id);
     const envios = estado.cobrancas.filter(x => x.clienteId === c.id).reverse();
     return [
-      bt('Voltar para clientes', () => ir('clientes'), 'link'), h('h1', {}, c.nome),
+      bt('Voltar para clientes', () => ir('clientes'), 'link'), h('div', { cls: 'perfil' }, avatar(c), h('h1', {}, c.nome)),
       h('div', { cls: 'cartao' },
         h('div', { cls: 'linha' }, h('span', {}, 'Falta pagar'), h('b', {}, C.dinheiro(r.saldo))),
         h('div', { cls: 'linha suave' }, h('span', {}, 'Já pagou'), h('span', {}, `${C.dinheiro(r.pago)} de ${C.dinheiro(r.total)}`)),
@@ -474,7 +514,7 @@
         c.endereco ? h('p', { style: 'margin:8px 0 0;overflow-wrap:anywhere' }, c.endereco) : null,
         rotas(c) || h('div', { cls: 'acoes' }, bt('Adicionar localização', () => formCliente(c))),
         c.obs ? h('p', { cls: 'suave', style: 'white-space:pre-wrap;margin-top:8px' }, c.obs) : null,
-        h('div', { cls: 'acoes' }, bt('Editar cliente', () => formCliente(c)), bt('Orçamento', () => ir('orcamento', { dados: { clienteId: c.id } })), bt('Agendar visita', () => ir('visita', { dados: { clienteId: c.id } })), bt('Novo serviço', () => ir('form', { dados: { nome: c.nome, clienteId: c.id } }), 'forte'))),
+        h('div', { cls: 'acoes duas' }, bt('Editar cliente', () => formCliente(c)), bt('Orçamento', () => ir('orcamento', { dados: { clienteId: c.id } })), bt('Agendar visita', () => ir('visita', { dados: { clienteId: c.id } })), bt('Novo serviço', () => ir('form', { dados: { nome: c.nome, clienteId: c.id } }), 'forte'))),
       avisoHistorico(c.id),
       orcs.length ? [h('h2', {}, 'Orçamentos'), listaOrcamentos(orcs)] : null,
       visitas.length ? [h('h2', {}, 'Visitas marcadas'), listaVisitas(visitas)] : null,
@@ -486,7 +526,7 @@
           x.parcelas.map((p, i) => h('div', { cls: 'linha', style: 'margin-top:8px' }, h('span', {}, x.parcelas.length > 1 ? `${i + 1}ª parcela. ` : '', selo(p.situacao === 'pago' ? 'pago' : p.situacao, p.venc)), h('span', {}, p.saldo && p.saldo < p.valor ? `falta ${C.dinheiro(p.saldo)}` : C.dinheiro(p.valor)))),
           pags.length ? h('div', { style: 'margin-top:12px' }, h('b', {}, 'Pagamentos'), pags.map(p => h('div', { cls: 'linha' }, h('span', { style: 'padding-top:9px' }, `${C.dataBr(p.data)}: ${C.dinheiro(p.valor)}`), bt('Desfazer', () => confirmar('Desfazer pagamento?', `${C.dinheiro(p.valor)} volta a constar como não pago.`, 'Desfazer pagamento', () => { C.desfazerPagamento(estado, p.id); salvar(); desenhar(); }), 'link')))) : null,
           gasto || s.minutos ? h('p', { cls: 'suave', style: 'margin:12px 0 0' }, [gasto ? `Gastos ${C.dinheiro(gasto)}. ` : '', `Lucro previsto ${C.dinheiro(x.total - gasto)}.`, s.minutos ? ` Em ${C.textoTempo(s.minutos)}, rende ${C.dinheiro(C.ganhoHora(estado, s).porHora)} por hora.` : ''].join('')) : null,
-          x.aberta ? h('div', { cls: 'acoes' }, bt('Recebi', () => receber(s.id, x.aberta.saldo)), bt('Cobrar no WhatsApp', () => cobrar(C.cobrancaDe(estado, s, x.aberta, dia)), 'forte')) : null,
+          x.aberta ? h('div', { cls: 'acoes' }, bt('Recebi', () => receber(s.id, x.aberta.saldo)), bt('Cobrar', () => cobrar(C.cobrancaDe(estado, s, x.aberta, dia)), 'forte')) : null,
           h('div', { cls: 'acoes' }, bt('Editar serviço', () => ir('form', { servicoId: s.id }), 'link'), bt('Anotar gasto', () => formGasto(s.id), 'link'), bt('Excluir serviço', () => confirmar('Excluir serviço?', `"${s.descricao}" e os pagamentos e gastos dele serão apagados. Não dá para desfazer.`, 'Excluir serviço', () => { C.excluirServico(estado, s.id); salvar(); desenhar(); }), 'link perigo')));
       }) : h('div', { cls: 'vazio' }, 'Nenhum serviço cadastrado para este cliente.'),
       envios.length ? [h('h2', {}, 'Mensagens enviadas'), h('ul', { cls: 'lista' }, envios.map(e => h('li', { cls: 'linha' }, h('span', {}, e.etapa === 'convite' ? 'Convite para novo serviço' : 'Cobrança: ' + ((servico(e.servicoId) || {}).descricao || '')), h('span', {}, C.dataBr(e.data)))))] : null,
@@ -506,24 +546,26 @@
       const r = new Rec(); r.lang = 'pt-BR'; r.interimResults = true;
       r.onresult = ev => { if (ouvindo === r) ver.texto = texto.value = [...ev.results].map(x => x[0].transcript).join(' '); };
       r.onerror = ev => { if (ouvindo === r) status.textContent = ev.error === 'not-allowed' ? 'O microfone está bloqueado. Libere nas permissões do navegador ou digite.' : 'Não consegui ouvir. Tente de novo ou digite.'; };
-      r.onend = () => { if (ouvindo === r) { ouvindo = null; mic.textContent = 'Falar de novo'; if (texto.value && !status.textContent.startsWith('N')) status.textContent = 'Confira a frase e toque em Continuar.'; } };
-      ouvindo = r; status.textContent = 'Ouvindo...'; mic.textContent = 'Parar';
-      try { r.start(); } catch { ouvindo = null; mic.textContent = 'Falar'; status.textContent = 'Não consegui abrir o microfone. Digite a frase.'; }
+      r.onend = () => { if (ouvindo === r) { ouvindo = null; rotulo('Falar de novo'); if (texto.value && !status.textContent.startsWith('N')) status.textContent = 'Confira a frase e toque em Continuar.'; } };
+      ouvindo = r; status.textContent = 'Ouvindo...'; rotulo('Parar');
+      try { r.start(); } catch { ouvindo = null; rotulo('Falar'); status.textContent = 'Não consegui abrir o microfone. Digite a frase.'; }
     };
-    const mic = bt('Falar', () => {
+    const rot = h('span', {}, 'Toque e fale');
+    const rotulo = t => { rot.textContent = t; mic.classList.toggle('ouvindo', t === 'Parar'); };
+    const mic = h('button', { type: 'button', cls: 'microfone', onclick: () => {
       if (estado.config.avisoVoz) return ouvir();
       abrir('Antes de usar a voz', h('p', {}, 'O áudio pode ser enviado à empresa do seu navegador, como Google ou Apple, para virar texto. Este app não guarda o áudio.'),
         h('div', { cls: 'acoes' }, bt('Prefiro digitar', () => { fechar(); texto.focus(); }), bt('Entendi, usar a voz', () => { estado.config.avisoVoz = true; salvar(); fechar(); ouvir(); }, 'forte')));
-    }, 'falar');
+    } }, h('span', { cls: 'bola' }, V.ic('mic')), rot);
     if (ver.jaFalar && Rec) setTimeout(() => { if (ver.t === 'novo' && !ouvindo) mic.click(); }, 0);
     ver.jaFalar = false;
-    return [h('h1', {}, 'Falar ou anotar'), h('p', {}, 'Fale do seu jeito. Por exemplo:'), h('ul', { cls: 'suave exemplos' }, ['Fiz a pia da Carla, 580, vence dia 10', 'Visitar a Carla amanhã às 14h', 'Orçamento para a Carla: trocar a pia, 580', 'Faxina na Ana toda terça às 8h, 150'].map(x => h('li', {}, x))),
+    return [h('h1', {}, 'Falar ou anotar'), h('p', {}, 'Fale do seu jeito. Por exemplo:'), h('ul', { cls: 'exemplos' }, ['Fiz a pia da Carla, 580, vence dia 10', 'Visitar a Carla amanhã às 14h', 'Orçamento para a Carla: trocar a pia, 580', 'Faxina na Ana toda terça às 8h, 150'].map(x => h('li', {}, x))),
       Rec ? mic : h('p', { cls: 'vazio' }, 'Este navegador não tem reconhecimento de voz. Digite a frase ou use o microfone do teclado.'), status,
       h('label', {}, 'Frase', texto),
       h('div', { cls: 'acoes' }, bt('Guardar para depois', () => { if (texto.value.trim()) guardar(texto.value); else status.textContent = 'Fale ou digite algo primeiro.'; }), bt('Continuar', () => {
         if (!texto.value.trim()) { status.textContent = 'Fale ou digite a frase primeiro.'; return; }
         entender(texto.value);
-      }, 'forte')), h('h2', {}, 'Ou preencha direto'), h('div', { cls: 'acoes' }, bt('Serviço feito', () => ir('form', { dados: {} })), bt('Visita', () => ir('visita', { dados: {} })), bt('Orçamento', () => ir('orcamento', { dados: {} })), bt('Serviço que se repete', () => ir('repeticao', { dados: {} })))];
+      }, 'forte')), h('h2', {}, 'Ou preencha direto'), h('div', { cls: 'acoes duas' }, bt('Serviço feito', () => ir('form', { dados: {} })), bt('Visita', () => ir('visita', { dados: {} })), bt('Orçamento', () => ir('orcamento', { dados: {} })), bt('Serviço que se repete', () => ir('repeticao', { dados: {} })))];
   }
 
   /* ---------- Conferência e edição do serviço ---------- */
@@ -616,7 +658,7 @@
   /* ---------- Ajustes ---------- */
   function telaAjustes() {
     const c = estado.config;
-    const pix = h('input', { value: c.pix, autocomplete: 'off', maxlength: 140 });
+    const pix = h('input', { value: c.pix, autocomplete: 'off', maxlength: 140 }), nomeEu = h('input', { value: c.nome, autocomplete: 'given-name', maxlength: 40 });
     const num = (v, min, max) => h('input', { type: 'number', value: v, min, max, required: true });
     const antes = num(c.diasAntes, 0, 30), depois = num(c.diasDepois, 1, 90), meses = num(c.mesesSumido, 1, 36);
     const ms = Object.fromEntries(Object.keys(C.MODELOS).map(k => [k, h('textarea', { value: c.modelos[k], required: true, maxlength: 1000 })]));
@@ -631,10 +673,11 @@
     return [h('h1', {}, 'Ajustes'),
       h('form', { cls: 'cartao', onsubmit: ev => {
         ev.preventDefault();
-        Object.assign(c, { pix: pix.value.trim(), diasAntes: +antes.value, diasDepois: +depois.value, mesesSumido: +meses.value });
+        Object.assign(c, { nome: nomeEu.value.trim(), pix: pix.value.trim(), diasAntes: +antes.value, diasDepois: +depois.value, mesesSumido: +meses.value });
         for (const k in ms) c.modelos[k] = ms[k].value.trim() || C.MODELOS[k];
         if (salvar()) avisar('Ajustes salvos.'); desenhar();
       } },
+      h('label', {}, 'Seu primeiro nome', nomeEu),
       h('label', {}, 'Sua chave Pix', pix, h('span', { cls: 'dica' }, 'Aparece nas mensagens de cobrança.')),
       h('label', {}, 'Lembrar quantos dias antes', antes), h('label', {}, 'Cobrar de novo quantos dias depois', depois),
       h('label', {}, 'Cliente sumido depois de quantos meses', meses),
@@ -654,19 +697,37 @@
   }
 
   function desenhar() {
-    const telas = { inicio: telaInicio, clientes: telaClientes, cliente: telaCliente, novo: telaNovo, form: telaForm, ajustes: telaAjustes, agenda: telaAgenda, visita: telaVisita, gastos: telaGastos, local: telaLocal, perto: telaPerto, hora: telaHora, repeticao: telaRepeticao, orcamento: telaOrcamento, rota: telaRota, precos: telaPrecos };
+    const telas = { inicio: telaInicio, clientes: telaClientes, cliente: telaCliente, novo: telaNovo, form: telaForm, ajustes: telaAjustes, agenda: telaAgenda, visita: telaVisita, gastos: telaGastos, local: telaLocal, perto: telaPerto, hora: telaHora, repeticao: telaRepeticao, orcamento: telaOrcamento, rota: telaRota, precos: telaPrecos, boas: telaBoas };
     if (C.gerarVisitas(estado, C.hoje())) salvar();
     tela.replaceChildren(...telas[ver.t]().flat(Infinity).filter(Boolean));
     const ativo = { cliente: 'clientes', form: 'novo', local: 'novo', visita: 'agenda', gastos: 'inicio', perto: 'inicio', hora: 'inicio', precos: 'inicio', orcamento: 'inicio', rota: 'agenda', repeticao: 'agenda' }[ver.t] || ver.t;
-    $('menu').replaceChildren(...[['inicio', 'Início'], ['agenda', 'Agenda'], ['novo', 'Novo'], ['clientes', 'Clientes'], ['ajustes', 'Ajustes']].map(([k, t]) => h('button', { type: 'button', 'aria-current': ativo === k ? 'page' : null, onclick: () => ir(k) }, t)));
+    $('menu').replaceChildren(...[['inicio', 'Início'], ['agenda', 'Agenda'], ['novo', 'Novo'], ['clientes', 'Clientes'], ['ajustes', 'Ajustes']].map(([k, t]) => h('button', { type: 'button', cls: k === 'novo' ? 'central' : null, 'aria-current': ativo === k ? 'page' : null, onclick: () => ir(k) }, h('span', {}, V.ic(k === 'novo' ? 'mic' : k)), t)));
+    $('menu').hidden = ver.t === 'boas';
   }
   janela.addEventListener('click', ev => { if (ev.target === janela && !janela.querySelector('form')) fechar(); });
   // Outra aba mudou os dados: usa a versão mais nova para não sobrescrever.
   window.addEventListener('storage', ev => { if (ev.key === CHAVE) { estado = carregar(); if (janela.open) fechar(); if (!['form', 'novo', 'ajustes', 'visita', 'local', 'orcamento', 'repeticao'].includes(ver.t)) desenhar(); } });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && ['inicio', 'clientes', 'cliente', 'agenda', 'perto', 'rota'].includes(ver.t)) desenhar(); });
-  estado = carregar(); desenhar();
+  estado = carregar();
+  if (!estado.config.boasVindas && !estado.clientes.length) ver = { t: 'boas' };
+  desenhar();
   // Atalhos do ícone e textos compartilhados por outros apps.
   const acao = new URLSearchParams(location.search).get('acao');
+  const entrada = $('entrada');
+  let jaViu = false;
+  try { jaViu = !!sessionStorage.getItem('entrada'); sessionStorage.setItem('entrada', '1'); } catch { /* sem sessão */ }
+  if (acao || jaViu || V.calmo()) entrada.remove();
+  else {
+    const hora = new Date().getHours();
+    entrada.classList.add(V.periodo(hora)); entrada.append(V.cena(hora));
+    const sair = () => {
+      if (entrada.classList.contains('sai')) return;
+      entrada.classList.add('sai'); setTimeout(() => entrada.remove(), 450);
+      const s = tela.querySelector('.saldo strong');
+      if (s && ultimoSaldo) V.contar(s, 0, ultimoSaldo, C.dinheiro);
+    };
+    entrada.addEventListener('click', sair); setTimeout(sair, 1700);
+  }
   if (acao) {
     history.replaceState(null, '', './');
     if (acao === 'falar') ir('novo', { jaFalar: true });
