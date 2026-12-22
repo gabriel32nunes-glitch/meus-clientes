@@ -89,6 +89,7 @@
     return [
       h('section', { cls: 'saldo' }, 'Você tem a receber', h('strong', {}, C.dinheiro(t.receber)), t.atrasado ? h('span', { cls: 'atraso' }, C.dinheiro(t.atrasado) + ' em atraso') : null),
       bt('Falar ou anotar', () => ir('novo'), 'falar'),
+      estado.clientes.some(c => c.coord) ? bt('Quem está perto de mim?', verPerto, 'largo') : null,
       estado.anotacoes.length ? [h('h2', {}, 'Para organizar'), h('ul', { cls: 'lista' }, estado.anotacoes.map(a => h('li', {}, h('div', { style: 'white-space:pre-wrap;overflow-wrap:anywhere' }, a.texto), h('div', { cls: 'suave' }, C.dataBr(a.data)),
         h('div', { cls: 'acoes' }, bt('Apagar', () => confirmar('Apagar anotação?', a.texto, 'Apagar anotação', () => { apagarNota(a.id); salvar(); desenhar(); })), bt('Organizar', () => entender(a.texto, a.id), 'forte')))))] : null,
       vis.length ? [h('h2', {}, 'Visitas de hoje'), listaVisitas(vis)] : null,
@@ -99,11 +100,83 @@
         : h('div', { cls: 'vazio' }, estado.servicos.length ? 'Nenhuma cobrança para hoje.' : 'Cadastre um serviço e as cobranças aparecem aqui no dia certo.'),
       h('h2', {}, 'Este mês'),
       h('div', { cls: 'cartao' }, h('div', { cls: 'linha' }, h('span', {}, 'Recebeu'), h('span', {}, C.dinheiro(mes.recebido))), h('div', { cls: 'linha' }, h('span', {}, 'Gastou'), h('span', {}, C.dinheiro(mes.gasto))), h('div', { cls: 'linha' }, h('b', {}, 'Sobrou'), h('b', {}, C.dinheiro(mes.sobrou))),
-        h('div', { cls: 'acoes' }, bt('Ver gastos', () => ir('gastos')), bt('Anotar gasto', () => formGasto(null)))),
+        h('div', { cls: 'acoes' }, bt('Ganho por hora', () => ir('hora')), bt('Ver gastos', () => ir('gastos')), bt('Anotar gasto', () => formGasto(null)))),
       sum.length ? [h('h2', {}, 'Clientes sumidos'), h('ul', { cls: 'lista' }, sum.map(({ cliente: c, ultimo }) => h('li', {},
         h('b', {}, c.nome), h('div', { cls: 'suave' }, `Último serviço: ${ultimo.descricao}, em ${C.dataBr(ultimo.data)}`),
-        h('div', { cls: 'acoes' }, bt('Chamar no WhatsApp', () => enviar(c, C.montar(estado.config.modelos.convite, { nome: c.nome.split(' ')[0], servico: ultimo.descricao, data: ultimo.data, pix: estado.config.pix }), () => C.registrarConvite(estado, c.id, C.hoje())), 'forte')))))] : null
+        h('div', { cls: 'acoes' }, bt('Chamar no WhatsApp', () => convidar(c, ultimo), 'forte')))))] : null
     ];
+  }
+
+  /* ---------- Perto de você, tempo e histórico ---------- */
+  function ondeEstou(ok, falha) {
+    if (!navigator.geolocation) return falha('Este navegador não informa a localização.');
+    navigator.geolocation.getCurrentPosition(p => ok({ lat: +p.coords.latitude.toFixed(6), lng: +p.coords.longitude.toFixed(6) }, Math.round(p.coords.accuracy)),
+      e => falha(e.code === 1 ? 'A localização está bloqueada. Libere nas permissões do navegador.' : 'Não consegui achar sua localização. Tente de novo.'), { enableHighAccuracy: true, timeout: 15000 });
+  }
+  const convidar = (c, ultimo) => enviar(c, C.montar(estado.config.modelos.convite, { nome: c.nome.split(' ')[0], servico: ultimo.descricao, data: ultimo.data, pix: estado.config.pix }), () => C.registrarConvite(estado, c.id, C.hoje()));
+  function verPerto(ev) {
+    const b = ev.currentTarget; b.disabled = true; b.textContent = 'Procurando sua localização...';
+    ondeEstou(ponto => { if (b.isConnected) ir('perto', { ponto }); }, m => { avisar(m); if (b.isConnected) desenhar(); });
+  }
+  // Depois de uma visita, mostra quem mais vale procurar ali perto.
+  function depoisDaVisita(cid) {
+    const c = cliente(cid);
+    if (c.coord && C.perto(estado, c.coord, C.hoje(), cid).length) ir('perto', { ponto: c.coord, exceto: cid }); else ir('cliente', { id: cid });
+  }
+  function telaPerto() {
+    const dia = C.hoje(), l = C.perto(estado, ver.ponto, dia, ver.exceto), sem = estado.clientes.filter(c => !c.coord).length;
+    return [ver.exceto ? bt('Ver ' + cliente(ver.exceto).nome, () => ir('cliente', { id: ver.exceto }), 'link') : bt('Voltar para o início', () => ir('inicio'), 'link'),
+      h('h1', {}, ver.exceto ? 'Já que você está aqui' : 'Perto de você'),
+      l.length ? [h('p', { cls: 'suave' }, 'Quem deve ou está sumido, a até 5 km em linha reta.'), h('ul', { cls: 'lista' }, l.map(x => {
+        const cobrado = x.cobranca && estado.cobrancas.some(e => e.parcelaId === x.cobranca.parcelaId && e.data === dia);
+        return h('li', {}, h('div', { cls: 'linha' }, h('b', {}, x.cliente.nome), h('span', {}, C.textoDistancia(x.metros))),
+          h('div', {}, x.motivo === 'deve' ? `Deve ${C.dinheiro(x.valor)} já vencidos ou vencendo hoje.` : `Último serviço: ${x.ultimo.descricao}, em ${C.dataBr(x.ultimo.data)}.`),
+          cobrado ? h('div', { cls: 'selo pago' }, 'Mensagem enviada hoje') : null, rotas(x.cliente),
+          h('div', { cls: 'acoes' }, bt('Ver cliente', () => ir('cliente', { id: x.cliente.id })), x.motivo === 'deve' ? bt('Cobrar ' + C.dinheiro(x.cobranca.valor), () => cobrar(x.cobranca), 'forte') : bt('Oferecer serviço', () => convidar(x.cliente, x.ultimo), 'forte')));
+      }))] : h('div', { cls: 'vazio' }, 'Ninguém devendo ou sumido a até 5 km daqui.'),
+      sem ? h('p', { cls: 'suave', style: 'margin-top:12px' }, `${sem} ${sem === 1 ? 'cliente está' : 'clientes estão'} sem ponto no mapa e não ${sem === 1 ? 'aparece' : 'aparecem'} aqui. Marque o ponto quando estiver lá.`) : null];
+  }
+  function telaHora() {
+    const r = C.rankingHora(estado), media = C.mediaHora(estado);
+    return [bt('Voltar para o início', () => ir('inicio'), 'link'), h('h1', {}, 'Ganho por hora'),
+      r.length ? [h('p', {}, 'Sua média é ', h('b', {}, C.dinheiro(media) + ' por hora'), ', já sem os gastos anotados em cada serviço.'), h('ul', { cls: 'lista' }, r.map(x => h('li', { cls: 'semborda' }, h('button', { type: 'button', cls: 'item linha', onclick: () => ir('cliente', { id: x.servico.clienteId }) },
+        h('span', {}, h('b', {}, x.servico.descricao), h('br'), h('span', { cls: 'suave' }, `${cliente(x.servico.clienteId).nome}, ${C.textoTempo(x.servico.minutos)}`), r.length > 2 && x.porHora < media * .6 ? [h('br'), h('span', { cls: 'selo atrasado' }, 'Bem abaixo da sua média')] : null), h('b', {}, C.dinheiro(x.porHora) + '/h')))))]
+        : h('div', { cls: 'vazio' }, 'Nas visitas, toque em Cheguei e Terminei. Aqui aparece quanto cada serviço rendeu por hora.')];
+  }
+  function campoTempo(min) {
+    const hh = h('input', { type: 'number', min: 0, max: 999, inputmode: 'numeric', value: min ? Math.floor(min / 60) : '' }), mm = h('input', { type: 'number', min: 0, max: 59, inputmode: 'numeric', value: min ? min % 60 : '' });
+    return { el: h('div', { cls: 'dupla' }, h('label', {}, 'Tempo: horas', hh), h('label', {}, 'Tempo: minutos', mm)),
+      ler: () => { const a = Number(hh.value), b = Number(mm.value); return hh.validity.valid && mm.validity.valid && Number.isInteger(a) && Number.isInteger(b) ? a * 60 + b : null; } };
+  }
+  function avisoHistorico(cid) {
+    const x = C.historico(estado, cid, C.hoje());
+    if (x.nivel === 'novo') return null;
+    const pg = n => n === 1 ? 'pagamento' : 'pagamentos';
+    const t = x.nivel === 'bom' ? `Pagou em dia ${x.total === 1 ? 'o único pagamento registrado' : `os ${x.total} pagamentos registrados`}.`
+      : `Atrasou ${x.atrasadas} de ${x.total} ${pg(x.total)}, em média ${x.media} ${x.media === 1 ? 'dia' : 'dias'}.${x.aberto ? ` Tem ${C.dinheiro(x.aberto)} em atraso.` : ''}${x.nivel === 'sinal' ? ' Sugestão: peça uma parte antes do próximo serviço.' : ''}`;
+    return h('p', { cls: 'nota ' + x.nivel }, h('b', {}, 'Como costuma pagar: '), t);
+  }
+  function cheguei(v) {
+    v.inicio = Date.now(); salvar(); desenhar(); avisar('Tempo contando. Toque em Terminei quando acabar.');
+    const c = cliente(v.clienteId);
+    if (c.coord) return;
+    const st = h('p', { cls: 'suave', role: 'status' });
+    abrir('Salvar este lugar?', h('p', {}, `Se você já está no endereço, o app guarda este ponto para ${c.nome}. Na próxima, a rota sai com um toque.`), st,
+      h('div', { cls: 'acoes' }, bt('Agora não', fechar), bt('Salvar este ponto', () => { st.textContent = 'Procurando sua localização...'; ondeEstou((p, m) => { if (!st.isConnected || !janela.open) return; c.coord = p; salvar(); fechar(); desenhar(); avisar(`Ponto salvo, com precisão de cerca de ${m} metros.`); }, m => { st.textContent = m; }); }, 'forte')));
+  }
+  function terminar(v) {
+    const c = cliente(v.clienteId), min = v.inicio ? Math.max(1, Math.round((Date.now() - v.inicio) / 6e4)) : 0, tempo = campoTempo(min);
+    const destino = h('select', {}, h('option', { value: 'novo' }, 'Cobrar um serviço novo'),
+      estado.servicos.filter(s => s.clienteId === c.id).sort((a, b) => b.data.localeCompare(a.data)).map(s => h('option', { value: s.id }, `Somar o tempo em: ${s.descricao} (${C.dataBr(s.data)})`)), h('option', { value: 'nada' }, 'Só concluir, sem guardar o tempo'));
+    const erro = h('p', { cls: 'erro', role: 'alert' });
+    abrir('Concluir visita', h('p', {}, `${c.nome}: ${v.descricao}`), min > 720 ? h('p', { cls: 'nota atencao' }, 'Passou de 12 horas desde que você chegou. Confira o tempo.') : null,
+      tempo.el, h('label', {}, 'O que fazer agora', destino), erro, h('div', { cls: 'acoes' }, bt('Cancelar', fechar), bt('Concluir', () => {
+        const m = tempo.ler(); if (m === null) { erro.textContent = 'Confira o tempo.'; return; }
+        fechar();
+        if (destino.value === 'novo') return ir('form', { dados: { nome: c.nome, clienteId: c.id, descricao: v.descricao, minutos: m }, visitaId: v.id });
+        v.feito = true; if (destino.value !== 'nada') servico(destino.value).minutos += m;
+        if (salvar()) avisar('Visita concluída.'); depoisDaVisita(c.id);
+      }, 'forte')));
   }
 
   /* ---------- Rotas, agenda, gastos e anotações ---------- */
@@ -120,9 +193,9 @@
       return h('li', {}, h('div', { cls: 'linha' }, h('div', {}, h('b', {}, c.nome), h('div', { cls: 'suave' }, v.descricao)), h('div', {}, h('b', {}, v.hora || 'Sem hora'), h('div', { cls: v.data < dia ? 'selo atrasado' : 'suave' }, quando))),
         rotas(c) || h('div', { cls: 'acoes' }, bt('Adicionar localização', () => formCliente(c))),
         h('div', { cls: 'acoes' }, bt('Estou a caminho', () => enviar(c, C.montar(estado.config.modelos.caminho, { nome: c.nome.split(' ')[0], servico: v.descricao, data: v.data, pix: estado.config.pix }))),
-          bt('Concluir', () => abrir('Concluir visita?', h('p', {}, `${c.nome}: ${v.descricao}`), h('div', { cls: 'acoes' },
-            bt('Só concluir', () => { v.feito = true; salvar(); fechar(); desenhar(); }), bt('Concluir e cobrar', () => { v.feito = true; salvar(); fechar(); ir('form', { dados: { nome: c.nome, clienteId: c.id, descricao: v.descricao } }); }, 'forte'))), 'forte')),
-        h('div', { cls: 'acoes' }, externo('Lembrete no Google Agenda', C.linkCalendario(v, c), 'link'), bt('Editar', () => ir('visita', { visitaId: v.id }), 'link'),
+          v.inicio ? bt('Terminei', () => terminar(v), 'forte') : bt('Cheguei', () => cheguei(v), 'forte')),
+        v.inicio ? h('p', { cls: 'selo pago', style: 'margin:8px 0 0' }, 'Em andamento desde ' + new Date(v.inicio).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })) : null,
+        h('div', { cls: 'acoes' }, v.inicio ? bt('Zerar tempo', () => confirmar('Zerar o tempo?', 'A contagem desta visita será apagada.', 'Zerar tempo', () => { v.inicio = null; salvar(); desenhar(); }), 'link') : bt('Concluir', () => terminar(v), 'link'), externo('Lembrete no Google Agenda', C.linkCalendario(v, c), 'link'), bt('Editar', () => ir('visita', { visitaId: v.id }), 'link'),
           bt('Excluir', () => confirmar('Excluir visita?', `${c.nome}, ${C.dataBr(v.data)}.`, 'Excluir visita', () => { estado.agenda = estado.agenda.filter(x => x.id !== v.id); salvar(); desenhar(); }), 'link perigo')));
     }));
   }
@@ -152,7 +225,7 @@
         let cid = quem.value;
         if (cid === 'novo') { cid = C.id(); estado.clientes.push({ id: cid, nome: nome.value.trim(), fone: '', obs: '', endereco: '', coord: null }); }
         const x = { clienteId: cid, data: data.value, hora: hora.value.slice(0, 5), descricao: desc.value.trim() || 'Visita' };
-        if (v) Object.assign(v, x); else estado.agenda.push({ id: C.id(), feito: false, ...x });
+        if (v) Object.assign(v, x); else estado.agenda.push({ id: C.id(), feito: false, inicio: null, ...x });
         if (ver.notaId) apagarNota(ver.notaId);
         if (salvar()) avisar('Visita salva.');
         ir('agenda');
@@ -227,10 +300,8 @@
     const local = h('div', { style: 'margin:-4px 0 14px' });
     const pintarLocal = msg => local.replaceChildren(coord ? h('p', { cls: 'selo pago' }, 'Ponto marcado no mapa. As rotas usam este ponto.') : '', msg ? h('p', { cls: 'suave' }, msg) : '',
       coord ? bt('Remover ponto', () => { coord = null; pintarLocal(); }, 'link perigo') : bt('Marcar onde estou agora', () => {
-        if (!navigator.geolocation) return pintarLocal('Este navegador não informa a localização. Digite o endereço.');
         pintarLocal('Procurando sua localização...');
-        navigator.geolocation.getCurrentPosition(p => { coord = { lat: +p.coords.latitude.toFixed(6), lng: +p.coords.longitude.toFixed(6) }; pintarLocal(`Precisão de cerca de ${Math.round(p.coords.accuracy)} metros.`); },
-          e => pintarLocal(e.code === 1 ? 'A localização está bloqueada. Libere nas permissões do navegador ou digite o endereço.' : 'Não consegui achar sua localização. Tente de novo ou digite o endereço.'), { enableHighAccuracy: true, timeout: 15000 });
+        ondeEstou((p, precisao) => { coord = p; pintarLocal(`Precisão de cerca de ${precisao} metros.`); }, pintarLocal);
       }));
     pintarLocal();
     const erro = h('p', { cls: 'erro', role: 'alert' });
@@ -262,6 +333,7 @@
         rotas(c) || h('div', { cls: 'acoes' }, bt('Adicionar localização', () => formCliente(c))),
         c.obs ? h('p', { cls: 'suave', style: 'white-space:pre-wrap;margin-top:8px' }, c.obs) : null,
         h('div', { cls: 'acoes' }, bt('Editar cliente', () => formCliente(c)), bt('Agendar visita', () => ir('visita', { dados: { clienteId: c.id } })), bt('Novo serviço', () => ir('form', { dados: { nome: c.nome, clienteId: c.id } }), 'forte'))),
+      avisoHistorico(c.id),
       visitas.length ? [h('h2', {}, 'Visitas marcadas'), listaVisitas(visitas)] : null,
       h('h2', {}, 'Serviços'),
       servs.length ? servs.map(s => {
@@ -270,7 +342,7 @@
           h('div', { cls: 'linha' }, h('div', {}, h('b', {}, s.descricao), h('div', { cls: 'suave' }, 'Feito em ' + C.dataBr(s.data))), h('b', {}, C.dinheiro(x.total))),
           x.parcelas.map((p, i) => h('div', { cls: 'linha', style: 'margin-top:8px' }, h('span', {}, x.parcelas.length > 1 ? `${i + 1}ª parcela. ` : '', selo(p.situacao === 'pago' ? 'pago' : p.situacao, p.venc)), h('span', {}, p.saldo && p.saldo < p.valor ? `falta ${C.dinheiro(p.saldo)}` : C.dinheiro(p.valor)))),
           pags.length ? h('div', { style: 'margin-top:12px' }, h('b', {}, 'Pagamentos'), pags.map(p => h('div', { cls: 'linha' }, h('span', { style: 'padding-top:9px' }, `${C.dataBr(p.data)}: ${C.dinheiro(p.valor)}`), bt('Desfazer', () => confirmar('Desfazer pagamento?', `${C.dinheiro(p.valor)} volta a constar como não pago.`, 'Desfazer pagamento', () => { C.desfazerPagamento(estado, p.id); salvar(); desenhar(); }), 'link')))) : null,
-          gasto ? h('p', { cls: 'suave', style: 'margin:12px 0 0' }, `Gastos ${C.dinheiro(gasto)}. Lucro previsto ${C.dinheiro(x.total - gasto)}.`) : null,
+          gasto || s.minutos ? h('p', { cls: 'suave', style: 'margin:12px 0 0' }, [gasto ? `Gastos ${C.dinheiro(gasto)}. ` : '', `Lucro previsto ${C.dinheiro(x.total - gasto)}.`, s.minutos ? ` Em ${C.textoTempo(s.minutos)}, rende ${C.dinheiro(C.ganhoHora(estado, s).porHora)} por hora.` : ''].join('')) : null,
           x.aberta ? h('div', { cls: 'acoes' }, bt('Recebi', () => receber(s.id, x.aberta.saldo)), bt('Cobrar no WhatsApp', () => cobrar(C.cobrancaDe(estado, s, x.aberta, dia)), 'forte')) : null,
           h('div', { cls: 'acoes' }, bt('Editar serviço', () => ir('form', { servicoId: s.id }), 'link'), bt('Anotar gasto', () => formGasto(s.id), 'link'), bt('Excluir serviço', () => confirmar('Excluir serviço?', `"${s.descricao}" e os pagamentos e gastos dele serão apagados. Não dá para desfazer.`, 'Excluir serviço', () => { C.excluirServico(estado, s.id); salvar(); desenhar(); }), 'link perigo')));
       }) : h('div', { cls: 'vazio' }, 'Nenhum serviço cadastrado para este cliente.'),
@@ -314,7 +386,7 @@
   /* ---------- Conferência e edição do serviço ---------- */
   function telaForm() {
     const ed = ver.servicoId && servico(ver.servicoId);
-    const d = ed ? { nome: cliente(ed.clienteId).nome, clienteId: ed.clienteId, descricao: ed.descricao, valor: ed.parcelas.reduce((a, p) => a + p.valor, 0), parcelas: ed.parcelas.length, venc: ed.parcelas[0].venc } : ver.dados;
+    const d = ed ? { nome: cliente(ed.clienteId).nome, clienteId: ed.clienteId, descricao: ed.descricao, valor: ed.parcelas.reduce((a, p) => a + p.valor, 0), parcelas: ed.parcelas.length, venc: ed.parcelas[0].venc, minutos: ed.minutos } : ver.dados;
     const fixo = !!d.clienteId;
     const campo = (rot, inp, falta) => { const l = h('label', { cls: ver.frase && falta ? 'falta' : '' }, rot, inp, ver.frase && falta ? h('span', { cls: 'dica' }, 'Não entendi. Preencha aqui.') : null); return l; };
     const nome = h('input', { value: d.nome || '', disabled: fixo, maxlength: 80, autocomplete: 'off' });
@@ -330,11 +402,14 @@
     const previa = h('div');
     let escolha = d.clienteId || '', datas = ed ? ed.parcelas.map(p => p.venc) : [];
 
+    const tempo = campoTempo(d.minutos), hist = h('div');
+    const pintarHist = () => hist.replaceChildren(...[!ed && escolha && escolha !== 'novo' ? avisoHistorico(escolha) : null].filter(Boolean));
     const pintarQuem = () => {
+      pintarHist();
       if (fixo) { foneL.hidden = true; return; }
       const ps = C.parecidos(estado, nome.value);
       if (!ps.some(p => p.id === escolha)) escolha = '';
-      quem.replaceChildren(...(ps.length ? [h('label', {}, 'É um cliente que você já tem?', h('select', { onchange: ev => { escolha = ev.target.value; foneL.hidden = !!escolha && escolha !== 'novo'; } },
+      quem.replaceChildren(...(ps.length ? [h('label', {}, 'É um cliente que você já tem?', h('select', { onchange: ev => { escolha = ev.target.value; foneL.hidden = !!escolha && escolha !== 'novo'; pintarHist(); } },
         h('option', { value: '' }, 'Escolha'), ps.map(p => h('option', { value: p.id }, `Sim, ${p.nome}${p.fone ? ' (' + p.fone + ')' : ''}`)), h('option', { value: 'novo' }, 'Não, é outra pessoa')))] : []));
       foneL.hidden = false;
     };
@@ -362,6 +437,8 @@
       if (!v) return falha('Confira o valor. Exemplo: 350,00.');
       if (!Number.isInteger(q) || q < 1 || q > 60 || q > v) return falha('Confira o número de parcelas (de 1 a 60).');
       if (!C.dataValida(data.value) || data.value > C.hoje()) return falha('Confira a data do serviço.');
+      const minutos = tempo.ler();
+      if (minutos === null) return falha('Confira o tempo gasto.');
       if (q === 1) datas = [venc.value];
       if (datas.length !== q || !datas.every(C.dataValida)) return falha('Escolha quando vence.');
       const jaPago = ed ? C.resumoServico(estado, ed, C.hoje()).pago : 0;
@@ -370,22 +447,24 @@
       const parcelas = C.parcelar(v, q, ds[0]).map((p, i) => ({ ...p, venc: ds[i], id: ed && ed.parcelas[i] ? ed.parcelas[i].id : p.id }));
       let cid = fixo ? d.clienteId : escolha;
       if (novo) { cid = C.id(); estado.clientes.push({ id: cid, nome: nome.value.trim(), fone: fone.value.trim(), obs: '', endereco: '', coord: null }); }
-      if (ed) Object.assign(ed, { descricao: desc.value.trim(), data: data.value, parcelas });
+      if (ed) Object.assign(ed, { descricao: desc.value.trim(), data: data.value, minutos, parcelas });
       else {
-        const s = { id: C.id(), clienteId: cid, descricao: desc.value.trim(), data: data.value, parcelas };
+        const s = { id: C.id(), clienteId: cid, descricao: desc.value.trim(), data: data.value, minutos, parcelas };
         estado.servicos.push(s);
-        if (pago.checked) C.pagar(estado, s.id, v, C.hoje());
+        if (pago.checked) C.pagar(estado, s.id, v, C.hoje()).cadastro = true;
       }
       if (ver.notaId) apagarNota(ver.notaId);
+      const visita = estado.agenda.find(x => x.id === ver.visitaId);
+      if (visita) visita.feito = true;
       if (salvar()) avisar('Serviço salvo.');
-      ir('cliente', { id: cid });
+      if (visita) depoisDaVisita(cid); else ir('cliente', { id: cid });
     };
     return [h('h1', {}, ed ? 'Editar serviço' : ver.frase ? 'Confira antes de salvar' : 'Novo serviço'),
       ver.frase ? h('p', { cls: 'balao' }, ver.frase) : null,
       h('form', { cls: 'cartao', novalidate: true, onsubmit: gravar },
-        campo('Cliente', nome, !d.nome), quem, foneL, campo('Serviço', desc, !d.descricao),
+        campo('Cliente', nome, !d.nome), quem, hist, foneL, campo('Serviço', desc, !d.descricao),
         h('div', { cls: 'dupla' }, campo('Valor total (R$)', valor, !d.valor), h('label', {}, 'Parcelas', n)),
-        campo('Primeiro vencimento', venc, !d.venc), previa, h('label', {}, 'Data do serviço', data),
+        campo('Primeiro vencimento', venc, !d.venc), previa, h('label', {}, 'Data do serviço', data), tempo.el,
         ed ? null : h('label', { cls: 'marcar' }, pago, 'O cliente já pagou tudo'), erro,
         h('div', { cls: 'acoes' }, bt('Cancelar', () => ed || fixo ? ir('cliente', { id: d.clienteId }) : ir('novo', { texto: ver.frase })), h('button', { cls: 'forte' }, 'Salvar serviço')))];
   }
@@ -431,15 +510,15 @@
   }
 
   function desenhar() {
-    const telas = { inicio: telaInicio, clientes: telaClientes, cliente: telaCliente, novo: telaNovo, form: telaForm, ajustes: telaAjustes, agenda: telaAgenda, visita: telaVisita, gastos: telaGastos, local: telaLocal };
+    const telas = { inicio: telaInicio, clientes: telaClientes, cliente: telaCliente, novo: telaNovo, form: telaForm, ajustes: telaAjustes, agenda: telaAgenda, visita: telaVisita, gastos: telaGastos, local: telaLocal, perto: telaPerto, hora: telaHora };
     tela.replaceChildren(...telas[ver.t]().flat(Infinity).filter(Boolean));
-    const ativo = { cliente: 'clientes', form: 'novo', local: 'novo', visita: 'agenda', gastos: 'inicio' }[ver.t] || ver.t;
+    const ativo = { cliente: 'clientes', form: 'novo', local: 'novo', visita: 'agenda', gastos: 'inicio', perto: 'inicio', hora: 'inicio' }[ver.t] || ver.t;
     $('menu').replaceChildren(...[['inicio', 'Início'], ['agenda', 'Agenda'], ['novo', 'Novo'], ['clientes', 'Clientes'], ['ajustes', 'Ajustes']].map(([k, t]) => h('button', { type: 'button', 'aria-current': ativo === k ? 'page' : null, onclick: () => ir(k) }, t)));
   }
   janela.addEventListener('click', ev => { if (ev.target === janela && !janela.querySelector('form')) fechar(); });
   // Outra aba mudou os dados: usa a versão mais nova para não sobrescrever.
   window.addEventListener('storage', ev => { if (ev.key === CHAVE) { estado = carregar(); if (janela.open) fechar(); if (!['form', 'novo', 'ajustes', 'visita', 'local'].includes(ver.t)) desenhar(); } });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && ['inicio', 'clientes', 'cliente', 'agenda'].includes(ver.t)) desenhar(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && ['inicio', 'clientes', 'cliente', 'agenda', 'perto'].includes(ver.t)) desenhar(); });
   estado = carregar(); desenhar();
   // Atalhos do ícone e textos compartilhados por outros apps.
   const acao = new URLSearchParams(location.search).get('acao');

@@ -177,11 +177,62 @@
     return 'https://calendar.google.com/calendar/render?' + p;
   }
 
+  /* Quem está perto, ganho por hora e histórico de pagamento */
+  const RAIO = 5000;
+  function distancia(a, b) {
+    const g = Math.PI / 180, x = Math.sin((b.lat - a.lat) * g / 2) ** 2 + Math.cos(a.lat * g) * Math.cos(b.lat * g) * Math.sin((b.lng - a.lng) * g / 2) ** 2;
+    return Math.round(2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(x))));
+  }
+  const textoDistancia = m => m < 100 ? 'menos de 100 m' : m < 950 ? Math.round(m / 100) * 100 + ' m' : (m / 1000).toFixed(1).replace('.', ',') + ' km';
+  function perto(s, ponto, dia, exceto) {
+    const sum = new Map(sumidos(s, dia).map(x => [x.cliente.id, x.ultimo]));
+    return s.clientes.filter(c => c.coord && c.id !== exceto).flatMap(c => {
+      const metros = distancia(ponto, c.coord);
+      if (metros > RAIO) return [];
+      const vencidas = s.servicos.filter(x => x.clienteId === c.id).flatMap(x => resumoServico(s, x, dia).parcelas.filter(p => p.saldo && p.venc <= dia).map(p => cobrancaDe(s, x, p, dia)))
+        .sort((a, b) => a.venc.localeCompare(b.venc));
+      if (vencidas.length) return [{ cliente: c, metros, motivo: 'deve', valor: vencidas.reduce((a, p) => a + p.valor, 0), cobranca: vencidas[0] }];
+      return sum.has(c.id) ? [{ cliente: c, metros, motivo: 'sumido', valor: 0, ultimo: sum.get(c.id) }] : [];
+    }).sort((a, b) => a.metros - b.metros);
+  }
+  const lucroDe = (s, x) => x.parcelas.reduce((a, p) => a + p.valor, 0) - s.gastos.filter(g => g.servicoId === x.id).reduce((a, g) => a + g.valor, 0);
+  function ganhoHora(s, x) {
+    if (!x.minutos) return null;
+    const lucro = lucroDe(s, x);
+    return { lucro, porHora: Math.round(lucro * 60 / x.minutos) };
+  }
+  const rankingHora = s => s.servicos.filter(x => x.minutos).map(x => ({ servico: x, ...ganhoHora(s, x) })).sort((a, b) => b.porHora - a.porHora);
+  function mediaHora(s) {
+    const r = rankingHora(s), min = r.reduce((a, x) => a + x.servico.minutos, 0);
+    return min ? Math.round(r.reduce((a, x) => a + x.lucro, 0) * 60 / min) : null;
+  }
+  const textoTempo = m => m < 60 ? m + ' min' : Math.floor(m / 60) + 'h' + (m % 60 ? String(m % 60).padStart(2, '0') : '');
+  function historico(s, cid, dia) {
+    const dias = (a, b) => Math.round((utc(b) - utc(a)) / 864e5);
+    let total = 0, aberto = 0; const atrasos = [];
+    for (const x of s.servicos.filter(y => y.clienteId === cid)) {
+      const pags = pagosDe(s, x.id).sort((a, b) => a.data.localeCompare(b.data));
+      let alvo = 0;
+      for (const p of resumoServico(s, x, dia).parcelas) {
+        alvo += p.valor;
+        if (p.saldo) { if (p.venc < dia) { total++; aberto += p.saldo; atrasos.push(dias(p.venc, dia)); } continue; }
+        let soma = 0; const q = pags.find(y => (soma += y.valor) >= alvo);
+        // Sem a data real do pagamento não dá para dizer se atrasou.
+        if (!q || q.cadastro) continue;
+        total++; if (q.data > p.venc) atrasos.push(dias(p.venc, q.data));
+      }
+    }
+    const n = atrasos.length;
+    return { total, atrasadas: n, media: n ? Math.round(atrasos.reduce((a, b) => a + b, 0) / n) : 0, aberto, nivel: !total ? 'novo' : !n ? 'bom' : aberto || (total > 1 && n / total >= .5) ? 'sinal' : 'atencao' };
+  }
+
   // Completa dados salvos por versões anteriores.
   function atualizar(s) {
     for (const k of ['agenda', 'gastos', 'anotacoes']) if (s[k] === undefined) s[k] = [];
     if (s.config && s.config.modelos) s.config.modelos = { ...MODELOS, ...s.config.modelos };
     if (Array.isArray(s.clientes)) for (const c of s.clientes) if (c) { if (c.endereco === undefined) c.endereco = ''; if (c.coord === undefined) c.coord = null; }
+    if (Array.isArray(s.servicos)) for (const x of s.servicos) if (x && x.minutos === undefined) x.minutos = 0;
+    if (Array.isArray(s.agenda)) for (const v of s.agenda) if (v && v.inicio === undefined) v.inicio = null;
     return s;
   }
 
@@ -196,15 +247,15 @@
     if (!str(c.pix) || !num(c.diasAntes, 0, 30) || !num(c.diasDepois, 1, 90) || !num(c.mesesSumido, 1, 36) || Object.keys(MODELOS).some(k => !str(c.modelos[k]))) erro();
     const cs = new Set(s.clientes.map(x => x.id)), ss = new Set(s.servicos.map(x => x.id));
     if (s.clientes.some(x => !str(x.nome) || !str(x.fone) || !str(x.obs) || !str(x.endereco) || (x.coord !== null && !coordValida(x.coord)))) erro();
-    if (s.servicos.some(x => !cs.has(x.clienteId) || !str(x.descricao) || !dataValida(x.data) || !Array.isArray(x.parcelas) || !x.parcelas.length || x.parcelas.some(p => !p || !str(p.id) || !cent(p.valor) || !dataValida(p.venc)))) erro();
+    if (s.servicos.some(x => !cs.has(x.clienteId) || !str(x.descricao) || !cent(x.minutos) || !dataValida(x.data) || !Array.isArray(x.parcelas) || !x.parcelas.length || x.parcelas.some(p => !p || !str(p.id) || !cent(p.valor) || !dataValida(p.venc)))) erro();
     if (s.pagamentos.some(x => !ss.has(x.servicoId) || !cent(x.valor) || !dataValida(x.data))) erro();
     if (s.cobrancas.some(x => !cs.has(x.clienteId) || !dataValida(x.data) || !str(x.etapa))) erro();
-    if (s.agenda.some(x => !cs.has(x.clienteId) || !dataValida(x.data) || !/^(|([01]\d|2[0-3]):[0-5]\d)$/.test(x.hora) || !str(x.descricao) || typeof x.feito !== 'boolean')) erro();
+    if (s.agenda.some(x => !cs.has(x.clienteId) || !dataValida(x.data) || !/^(|([01]\d|2[0-3]):[0-5]\d)$/.test(x.hora) || !str(x.descricao) || typeof x.feito !== 'boolean' || (x.inicio !== null && !cent(x.inicio)))) erro();
     if (s.gastos.some(x => (x.servicoId !== null && !ss.has(x.servicoId)) || !str(x.descricao) || !cent(x.valor) || !dataValida(x.data))) erro();
     if (s.anotacoes.some(x => !str(x.texto) || !dataValida(x.data))) erro();
     return s;
   }
 
-  const Core = { MODELOS, novoEstado, id, semAcento, lerDinheiro, dinheiro, hoje, maisDias, maisMeses, dataValida, dataBr, parcelar, resumoServico, resumoCliente, totais, pagar, desfazerPagamento, cobrancaDe, cobrancasDeHoje, registrarEnvio, registrarConvite, sumidos, foneCompleto, linkWhats, montar, parecidos, excluirServico, excluirCliente, lerCopia, lerCoord, rotas, visitas, resumoMes, linkCalendario };
+  const Core = { MODELOS, novoEstado, id, semAcento, lerDinheiro, dinheiro, hoje, maisDias, maisMeses, dataValida, dataBr, parcelar, resumoServico, resumoCliente, totais, pagar, desfazerPagamento, cobrancaDe, cobrancasDeHoje, registrarEnvio, registrarConvite, sumidos, foneCompleto, linkWhats, montar, parecidos, excluirServico, excluirCliente, lerCopia, lerCoord, rotas, visitas, resumoMes, linkCalendario, distancia, textoDistancia, perto, ganhoHora, rankingHora, mediaHora, textoTempo, historico };
   if (typeof module !== 'undefined') module.exports = Core; else raiz.Core = Core;
 })(globalThis);

@@ -55,3 +55,8 @@ dialog h2{margin-top:0;font-size:1.2rem}
 #aviso{position:fixed;left:16px;right:16px;bottom:84px;margin:auto;max-width:480px;background:var(--tinta);color:#fff;border-radius:10px;padding:12px 16px;text-align:center}
 #aviso:empty{display:none}
 [hidden]{display:none!important}
+.largo{width:100%;margin-top:8px}
+.nota{border-radius:10px;padding:12px;background:#fff1cc}
+.nota.bom{background:var(--claro)}
+.nota.sinal{background:var(--alerta-claro)}
+button:disabled{opacity:.65;cursor:default}
