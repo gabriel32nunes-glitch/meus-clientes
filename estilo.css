@@ -219,3 +219,26 @@ nav [aria-current=page]:not(.central) span{transform:translateY(-1px)}
 .mes{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}.mes h1{margin:0;font-size:1.3rem;text-align:center}
 .pagar h1{overflow-wrap:anywhere}.pagar strong{display:block;margin:0 0 16px;font-size:2rem;letter-spacing:-.03em}.pagar #rotulo{margin:0}.pagar ol{padding-left:22px}.pagar li{margin:8px 0}
 .pagar{padding-bottom:32px}#status{margin:12px 0 0;font-weight:600;color:var(--ok)}#status:empty{display:none}
+
+/* Passeio pelo app */
+.guiando main{padding-bottom:90vh}
+#guia{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border-radius:0;background:none;box-shadow:none;overflow:hidden;overscroll-behavior:contain;animation:none}
+#guia::backdrop{background:none}
+.furo{position:absolute;min-height:0;padding:0;border:3px solid var(--amarelo);border-radius:20px;background:none!important;box-shadow:0 0 0 200vmax #0a1512c2;transition:top .35s var(--suaviza),left .35s var(--suaviza),width .35s var(--suaviza),height .35s var(--suaviza)}
+.furo:active{transform:none}
+.furo.toque::after{content:"";position:absolute;inset:-3px;border:3px solid var(--amarelo);border-radius:20px}
+.guia-cartao{position:absolute;inset:auto 0 calc(12px + env(safe-area-inset-bottom));width:min(500px,calc(100% - 24px));max-height:62%;margin:auto;overflow:auto;padding:16px 18px 18px;border-radius:24px;background:var(--folha,#fff);box-shadow:0 18px 50px #0007}
+.guia-cartao h2{margin:6px 0 4px;font-size:1.3rem}
+.guia-cartao p{margin:0}.guia-cartao .balao{margin-top:12px;font-size:.93rem}
+.guia-cartao .acoes{position:sticky;bottom:-18px;margin:14px -18px -18px;padding:0 18px 18px;background:var(--folha,#fff)}
+.guia-cartao .acoes button{flex:1}
+.guia-barra{display:flex;gap:5px}.guia-barra i{flex:1;height:5px;border-radius:9px;background:var(--linha);overflow:hidden}
+.guia-barra s{display:block;height:100%;border-radius:9px;background:var(--ok);transition:width .35s}
+.guia-topo{align-items:center;min-height:44px}
+.guia-parte{display:flex;align-items:center;gap:7px;color:var(--verde);font-weight:650;font-size:.93rem}
+.ajuda{align-items:center}
+.parte{align-items:center;justify-content:flex-start;gap:14px;border-top:1px solid var(--linha)}.lista>:first-child .parte{border-top:0}
+.parte b,.parte .suave{display:block}
+.parte-ic{flex:none;display:grid;place-items:center;width:46px;height:46px;border-radius:14px;background:var(--claro);color:var(--verde)}
+@media(prefers-reduced-motion:no-preference){.furo.toque::after{animation:chamar 1.4s ease-out infinite}}
+@keyframes chamar{from{opacity:.9}to{opacity:0;transform:scale(1.05,1.18)}}

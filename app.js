@@ -27,7 +27,7 @@
   function comemorar(valor) {
     document.querySelectorAll('.festa').forEach(e => e.remove());
     const e = h('div', { cls: 'festa', 'aria-hidden': 'true' }, h('div', {}, V.recebido(), h('b', {}, C.dinheiro(valor)), 'recebido'));
-    document.body.append(e); setTimeout(() => e.remove(), 1500);
+    (guia.open ? guia : document.body).append(e); setTimeout(() => e.remove(), 1500);
   }
   function avisar(t) { $('aviso').textContent = t; clearTimeout(relogio); relogio = setTimeout(() => { $('aviso').textContent = ''; }, 4500); }
 
@@ -42,6 +42,7 @@
     }
   }
   function salvar() {
+    if (passeio) return true; // dados de exemplo nunca são gravados
     try { localStorage.setItem(CHAVE, JSON.stringify(estado)); return true; }
     catch { avisar('Não foi possível salvar. Baixe uma cópia em Ajustes agora.'); return false; }
   }
@@ -286,17 +287,84 @@
 
   /* ---------- Boas-vindas ---------- */
   function telaBoas() {
-    const c = estado.config, p = ver.passo || 0;
-    const passos = [['voz', 'Fale e pronto', 'Diga "Fiz a pia da Carla, 580, vence dia 10". O app organiza cliente, valor e data. Você só confere.'],
-      ['cobrar', 'Receba sem constrangimento', 'No dia certo, a mensagem de cobrança aparece pronta. Você toca e envia pelo seu WhatsApp.'],
-      ['dia', 'Seu dia no caminho certo', 'Visitas, rotas, orçamentos e gastos no mesmo lugar, até sem internet.']];
+    const c = estado.config, topo = pular => h('div', { cls: 'boas-topo' }, V.marca(), h('b', {}, 'Dono do Dia'), bt('Pular', pular, 'link'));
+    const nomes = () => ir('boas', { passo: 1 });
+    if (!ver.passo) return [h('section', { cls: 'boas' }, topo(nomes), V.ilus('voz'), h('h1', {}, 'Aprenda usando'), h('p', {}, 'Um passeio de 3 minutos pelo app, com clientes de exemplo. Nada do que aparecer fica salvo.'),
+      bt('Começar o passeio', () => iniciarGuia(null, nomes), 'forte largo'))];
     const fim = () => { c.boasVindas = true; salvar(); ir('inicio'); };
-    const pontos = h('div', { cls: 'pontos', role: 'img', 'aria-label': `Passo ${p + 1} de 4` }, [0, 1, 2, 3].map(i => h('i', { cls: i === p ? 'ativo' : '' })));
-    if (p < 3) return [h('section', { cls: 'boas' }, h('div', { cls: 'boas-topo' }, V.marca(), h('b', {}, 'Dono do Dia'), bt('Pular', fim, 'link')), V.ilus(passos[p][0]), h('h1', {}, passos[p][1]), h('p', {}, passos[p][2]), pontos, bt(p < 2 ? 'Continuar' : 'Quase lá', () => ir('boas', { passo: p + 1 }), 'forte largo'))];
     const nome = h('input', { value: c.nome, maxlength: 40, autocomplete: 'given-name' }), pix = h('input', { value: c.pix, maxlength: 140, autocomplete: 'off' });
-    return [h('section', { cls: 'boas' }, h('div', { cls: 'boas-topo' }, V.marca(), h('b', {}, 'Dono do Dia'), bt('Pular', fim, 'link')), V.ilus('pronto'), h('h1', {}, 'Só para deixar com a sua cara'), h('p', {}, 'Fica guardado só neste aparelho. Dá para mudar depois em Ajustes.'),
-      h('form', { onsubmit: ev => { ev.preventDefault(); c.nome = nome.value.trim(); c.pix = pix.value.trim(); fim(); } }, h('label', {}, 'Seu primeiro nome', nome), h('label', {}, 'Sua chave Pix (opcional)', pix, h('span', { cls: 'dica' }, 'Vai nas mensagens de cobrança.')), pontos, h('button', { cls: 'forte largo' }, 'Começar')))];
+    return [h('section', { cls: 'boas' }, topo(fim), V.ilus('pronto'), h('h1', {}, 'Agora é a sua vez'), h('p', {}, 'Fica guardado só neste aparelho. Para rever o passeio, abra Ajustes.'),
+      h('form', { onsubmit: ev => { ev.preventDefault(); c.nome = nome.value.trim(); c.pix = pix.value.trim(); fim(); } }, h('label', {}, 'Seu primeiro nome', nome), h('label', {}, 'Sua chave Pix (opcional)', pix, h('span', { cls: 'dica' }, 'Vai nas mensagens de cobrança.')), h('button', { cls: 'forte largo' }, 'Começar a usar')))];
   }
+  function telaAjuda() {
+    return [bt('Voltar para Ajustes', () => ir('ajustes'), 'link'), h('h1', {}, 'Como usar o app'), h('p', { cls: 'suave' }, 'O passeio usa clientes de exemplo. Seus dados não mudam.'),
+      bt('Ver tudo, em 3 minutos', () => iniciarGuia(null, () => ir('ajuda')), 'forte largo'), h('h2', {}, 'Ou escolha uma parte'),
+      h('ul', { cls: 'lista' }, Guia.PARTES.map((p, i) => h('li', { cls: 'semborda' }, h('button', { type: 'button', cls: 'item parte', onclick: () => iniciarGuia(i, () => ir('ajuda')) }, h('span', { cls: 'parte-ic' }, V.ic(p.icone)), h('span', {}, h('b', {}, p.nome), h('span', { cls: 'suave' }, p.resumo))))))];
+  }
+
+  /* ---------- Passeio pelo app ----------
+     Troca os dados por clientes de exemplo enquanto dura. Nada é salvo e o app fica travado por trás. */
+  const guia = $('guia');
+  let passeio = null;
+  function iniciarGuia(parte, aoFim) {
+    passeio = { meu: estado, aoFim, n: 0, passos: Guia.PASSOS.filter(p => parte === null || p.parte === parte), furo: h('button', { type: 'button', cls: 'furo', onclick: () => andarGuia(1) }), cartao: h('div', { cls: 'guia-cartao' }) };
+    guia.replaceChildren(passeio.furo, passeio.cartao);
+    document.body.classList.add('guiando'); guia.showModal(); mostrarPasso();
+  }
+  // Também roda quando a pessoa fecha com Voltar ou Esc.
+  guia.addEventListener('close', () => {
+    if (!passeio) return;
+    const { meu, aoFim } = passeio;
+    clearInterval(passeio.letra); clearTimeout(passeio.desce); passeio = null; estado = meu; ultimoSaldo = null;
+    document.body.classList.remove('guiando'); guia.replaceChildren(); aoFim();
+  });
+  function andarGuia(d) {
+    const x = passeio, p = x.passos[x.n];
+    if (x.n + d >= x.passos.length) return guia.close();
+    x.n = Math.max(0, x.n + d); mostrarPasso();
+    if (d > 0 && p.recebe) comemorar(45000);
+  }
+  function mostrarPasso() {
+    const x = passeio, p = x.passos[x.n], parte = Guia.PARTES[p.parte], recebeu = x.passos.slice(0, x.n).some(a => a.recebe), ultimo = x.n === x.passos.length - 1;
+    clearInterval(x.letra); document.querySelectorAll('.festa').forEach(f => f.remove());
+    estado = Guia.exemplo(C.hoje(), x.meu.config, recebeu); ultimoSaldo = null; busca = ''; filtro = 'todos';
+    ver = { ...p.ver, ...(p.ver.t === 'form' ? { dados: Voz.interpretar(p.ver.frase, C.hoje(), estado.clientes) } : {}) };
+    tela.classList.remove('entra'); desenhar();
+    const cobranca = p.mensagem && C.cobrancasDeHoje(estado, C.hoje())[0], partes = [...new Set(x.passos.map(a => a.parte))];
+    const seguir = h('button', { type: 'button', cls: 'forte', onclick: () => andarGuia(1) }, ultimo ? 'Concluir' : 'Próximo');
+    x.cartao.replaceChildren(
+      h('div', { cls: 'guia-barra', 'aria-hidden': 'true' }, partes.map(i => { const doTrecho = x.passos.filter(a => a.parte === i).length; return h('i', {}, h('s', { style: `width:${i < p.parte ? 100 : i > p.parte ? 0 : (p.i + 1) / doTrecho * 100}%` })); })),
+      h('div', { cls: 'linha guia-topo' }, h('span', { cls: 'guia-parte' }, V.ic(parte.icone), parte.nome), ultimo ? null : bt('Pular', () => guia.close(), 'link')),
+      h('div', { 'aria-live': 'polite' }, h('h2', { id: 'guia-titulo' }, p.titulo), h('p', {}, p.texto), cobranca ? h('p', { cls: 'balao' }, textoCobranca(cobranca)) : null),
+      h('div', { cls: 'acoes' }, x.n ? h('button', { type: 'button', onclick: () => andarGuia(-1) }, 'Anterior') : null, seguir));
+    x.furo.classList.toggle('toque', !!p.toque); x.furo.setAttribute('aria-label', 'Próximo passo');
+    x.cartao.scrollTop = 0; mirar(true); seguir.focus({ preventScroll: true });
+    if (p.escrever) {
+      const campo = tela.querySelector('textarea'); let n = V.calmo() ? p.escrever.length : 0;
+      campo.value = p.escrever.slice(0, n);
+      if (!n) x.letra = setInterval(() => { campo.value = p.escrever.slice(0, ++n); if (n >= p.escrever.length) clearInterval(x.letra); }, 45);
+    }
+  }
+  function acharAlvo([seletor, texto, fora]) {
+    const e = [...tela.querySelectorAll(seletor)].find(a => a.textContent.trim().startsWith(texto || ''));
+    return e && fora ? e.closest(fora) : e;
+  }
+  // Deixa o destaque no espaço livre acima do cartão.
+  function mirar(rolar) {
+    clearTimeout(passeio.desce);
+    const x = passeio, alvo = acharAlvo(x.passos[x.n].alvo), livre = x.cartao.getBoundingClientRect().top - 12;
+    x.furo.hidden = !alvo; if (!alvo) return;
+    let r = alvo.getBoundingClientRect();
+    if (rolar) { window.scrollTo(0, window.scrollY + r.top - Math.max(18, (livre - r.height) / 2)); r = alvo.getBoundingClientRect(); }
+    const cima = Math.max(8, r.top - 8), baixo = Math.min(livre, r.bottom + 8), lado = Math.max(4, r.left - 8);
+    Object.assign(x.furo.style, { top: cima + 'px', left: lado + 'px', width: Math.min(innerWidth - 4, r.right + 8) - lado + 'px', height: Math.max(0, baixo - cima) + 'px' });
+    // Destaque maior que a tela: desce devagar para mostrar o resto.
+    const resto = Math.min(r.bottom - livre + 12, livre * .8);
+    if (resto > 24 && !V.calmo()) x.desce = setTimeout(() => window.scrollBy({ top: resto, behavior: 'smooth' }), 1300);
+  }
+  window.addEventListener('resize', () => { if (passeio) mirar(true); });
+  // Partes que carregam depois, como as fotos, mudam o lugar do destaque.
+  if (window.ResizeObserver) new ResizeObserver(() => { if (passeio) mirar(true); }).observe(tela);
 
   /* ---------- Perto de você, tempo e histórico ---------- */
   function ondeEstou(ok, falha) {
@@ -821,7 +889,7 @@
     } });
     const temas = h('div', { cls: 'tema', role: 'group', 'aria-label': 'Aparência' }, [['auto', 'Automático', 'ajustes'], ['claro', 'Claro', 'sol'], ['escuro', 'Escuro', 'lua']].map(([k, n, i]) =>
       h('button', { type: 'button', 'aria-pressed': String(Tema.ler() === k), onclick: ev => { Tema.mudar(k); [...temas.children].forEach(b => b.setAttribute('aria-pressed', String(b === ev.currentTarget))); } }, V.ic(i), n)));
-    return [h('h1', {}, 'Ajustes'), cartaoPro(),
+    return [h('h1', {}, 'Ajustes'), h('div', { cls: 'cartao linha ajuda' }, h('div', {}, h('b', {}, 'Como usar o app'), h('div', { cls: 'suave' }, 'Um passeio por todas as funções.')), bt('Ver passeio', () => ir('ajuda'))), cartaoPro(),
       h('div', { cls: 'cartao' }, h('h2', { style: 'margin-top:0' }, 'Aparência'), temas, h('p', { cls: 'suave', style: 'margin:10px 0 0' }, 'No automático, o app segue o tema do celular.')),
       h('form', { cls: 'cartao', onsubmit: ev => {
         ev.preventDefault();
@@ -852,17 +920,17 @@
   }
 
   function desenhar() {
-    const telas = { inicio: telaInicio, clientes: telaClientes, cliente: telaCliente, novo: telaNovo, form: telaForm, ajustes: telaAjustes, agenda: telaAgenda, visita: telaVisita, gastos: telaGastos, local: telaLocal, perto: telaPerto, hora: telaHora, repeticao: telaRepeticao, orcamento: telaOrcamento, rota: telaRota, precos: telaPrecos, boas: telaBoas, pro: telaPro, negocio: telaNegocio, fila: telaFila, mes: telaMes };
+    const telas = { inicio: telaInicio, clientes: telaClientes, cliente: telaCliente, novo: telaNovo, form: telaForm, ajustes: telaAjustes, agenda: telaAgenda, visita: telaVisita, gastos: telaGastos, local: telaLocal, perto: telaPerto, hora: telaHora, repeticao: telaRepeticao, orcamento: telaOrcamento, rota: telaRota, precos: telaPrecos, boas: telaBoas, ajuda: telaAjuda, pro: telaPro, negocio: telaNegocio, fila: telaFila, mes: telaMes };
     if (C.gerarVisitas(estado, C.hoje())) salvar();
     tela.replaceChildren(...telas[ver.t]().flat(Infinity).filter(Boolean));
-    const aba = { pro: 'ajustes', negocio: 'ajustes', fila: 'inicio', mes: 'inicio', cliente: 'clientes', form: 'novo', local: 'novo', visita: 'agenda', gastos: 'inicio', perto: 'inicio', hora: 'inicio', precos: 'inicio', orcamento: 'inicio', rota: 'agenda', repeticao: 'agenda' }[ver.t] || ver.t;
+    const aba = { ajuda: 'ajustes', pro: 'ajustes', negocio: 'ajustes', fila: 'inicio', mes: 'inicio', cliente: 'clientes', form: 'novo', local: 'novo', visita: 'agenda', gastos: 'inicio', perto: 'inicio', hora: 'inicio', precos: 'inicio', orcamento: 'inicio', rota: 'agenda', repeticao: 'agenda' }[ver.t] || ver.t;
     $('menu').replaceChildren(...[['inicio', 'Início'], ['agenda', 'Agenda'], ['novo', 'Novo'], ['clientes', 'Clientes'], ['ajustes', 'Ajustes']].map(([k, t]) => h('button', { type: 'button', cls: k === 'novo' ? 'central' : null, 'aria-current': aba === k ? 'page' : null, onclick: () => ir(k) }, h('span', {}, V.ic(k === 'novo' ? 'mic' : k)), t)));
     $('menu').hidden = ver.t === 'boas';
   }
   janela.addEventListener('click', ev => { if (ev.target === janela && !janela.querySelector('form')) fechar(); });
   // Outra aba mudou os dados: usa a versão mais nova para não sobrescrever.
-  window.addEventListener('storage', ev => { if (ev.key === CHAVE) { estado = carregar(); if (janela.open) fechar(); if (!['form', 'novo', 'ajustes', 'visita', 'local', 'orcamento', 'repeticao', 'negocio'].includes(ver.t)) desenhar(); } });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && ['inicio', 'clientes', 'cliente', 'agenda', 'perto', 'rota'].includes(ver.t)) desenhar(); });
+  window.addEventListener('storage', ev => { if (ev.key === CHAVE) { if (passeio) { passeio.meu = carregar(); return; } estado = carregar(); if (janela.open) fechar(); if (!['form', 'novo', 'ajustes', 'visita', 'local', 'orcamento', 'repeticao', 'negocio'].includes(ver.t)) desenhar(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !passeio && ['inicio', 'clientes', 'cliente', 'agenda', 'perto', 'rota'].includes(ver.t)) desenhar(); });
   estado = carregar();
   if (!estado.config.boasVindas && !estado.clientes.length) ver = { t: 'boas' };
   desenhar();
