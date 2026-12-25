@@ -1,5 +1,5 @@
 // Busca sempre a versão mais nova e usa a guardada só quando não há internet.
-const CACHE = 'clientes-v10';
+const CACHE = 'clientes-v11';
 const ARQUIVOS = ['./', 'estilo.css', 'core.js', 'voz.js', 'visual.js', 'tema.js', 'pro.js', 'fotos.js', 'guia.js', 'pagar.html', 'pagar.js', 'app.js', 'privacidade.html', 'app.webmanifest', 'logo-180.png', 'logo-192.png', 'logo-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARQUIVOS)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== 'compartilhado').map(k => caches.delete(k)))).then(() => self.clients.claim())));

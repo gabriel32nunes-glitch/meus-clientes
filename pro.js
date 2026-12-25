@@ -2,6 +2,8 @@
 (function (raiz) {
   'use strict';
   const C = typeof module !== 'undefined' ? require('./core.js') : raiz.Core;
+  // Chave geral do plano Pro. Com false, nada do Pro aparece no app e os dados já guardados ficam como estão.
+  const LIGADO = false;
   const PRECOS = { mensal: 1990, anual: 19900 }, DIAS_TESTE = 14;
 
   function situacao(s, dia) {
@@ -282,6 +284,6 @@
     return d.fim(FEITO);
   }
 
-  const Pro = { PRECOS, DIAS_TESTE, situacao, TIPOS, cpfValido, cnpjValido, chavePix, codigoPix, lerPix, paraLink, doLink, pixDe, fila, limiteMei, mei, fechamento, nomeMes, extenso, quebrar, largura, pdfOrcamento, pdfRecibo, pdfFechamento };
+  const Pro = { LIGADO, PRECOS, DIAS_TESTE, situacao, TIPOS, cpfValido, cnpjValido, chavePix, codigoPix, lerPix, paraLink, doLink, pixDe, fila, limiteMei, mei, fechamento, nomeMes, extenso, quebrar, largura, pdfOrcamento, pdfRecibo, pdfFechamento };
   if (typeof module !== 'undefined') module.exports = Pro; else raiz.Pro = Pro;
 })(globalThis);

@@ -75,9 +75,10 @@
   }
 
   /* ---------- Dono do Dia Pro ---------- */
-  const ativo = () => P.situacao(estado, C.hoje()).ativo;
+  const ativo = () => P.LIGADO && P.situacao(estado, C.hoje()).ativo;
   const comPro = (fn, rec) => ativo() ? fn() : ir('pro', { rec });
   function btPro(txt, fn, rec, cls) {
+    if (!P.LIGADO) return null;
     const b = bt(txt, () => comPro(fn, rec), cls);
     if (!ativo()) b.append(h('span', { cls: 'tag' }, 'PRO'));
     return b;
@@ -101,6 +102,7 @@
     ['pdf', 'doc', 'Orçamento e recibo em PDF', 'Com sua logo, seu nome e seu contato.'], ['fila', 'chat', 'Cobrar todos', 'Uma fila com quem precisa ser cobrado. Envie e passe para o próximo.'],
     ['mes', 'gasto', 'Fechamento do mês', 'Entradas, gastos e lucro em PDF, com alerta do limite do MEI.'], ['fotos', 'foto', 'Fotos de antes e depois', 'Guarde em cada serviço e envie a montagem pronta.']];
   function cartaoPro() {
+    if (!P.LIGADO) return null;
     const x = P.situacao(estado, C.hoje());
     return h('div', { cls: 'cartao' }, h('div', { cls: 'linha' }, h('b', {}, 'Dono do Dia Pro'), h('span', { cls: 'tag' }, x.ativo ? 'ATIVO' : 'PRO')),
       h('p', { cls: 'suave', style: 'margin:4px 0 0' }, x.ativo ? `Teste grátis: ${x.dias === 1 ? 'último dia' : `faltam ${x.dias} dias`}.` : 'Pix com valor, PDF, fotos e mais.'),
@@ -212,7 +214,7 @@
       // A montagem fica pronta antes do toque, porque o celular só abre o envio logo após o toque.
       const pronta = a && d && ativo() ? await Fotos.montagem(a, d, estado.config.empresa || s.descricao) : null;
       el.replaceChildren(...[l.length ? h('div', { cls: 'fotos' }, l.map(f => { const img = h('img', { alt: '' }), u = URL.createObjectURL(Fotos.blobDe(f)); img.onload = () => URL.revokeObjectURL(u); img.src = u; return h('button', { type: 'button', 'aria-label': f.tipo === 'antes' ? 'Ver foto de antes' : 'Ver foto de depois', onclick: () => verFoto(f) }, img, h('span', {}, f.tipo === 'antes' ? 'Antes' : 'Depois')); })) : null,
-        h('div', { cls: 'acoes' }, ativo() ? [bt('Foto antes', () => escolher('antes'), 'link'), bt('Foto depois', () => escolher('depois'), 'link')] : btPro('Fotos de antes e depois', () => {}, 'fotos', 'link')),
+        !P.LIGADO ? null : h('div', { cls: 'acoes' }, ativo() ? [bt('Foto antes', () => escolher('antes'), 'link'), bt('Foto depois', () => escolher('depois'), 'link')] : btPro('Fotos de antes e depois', () => {}, 'fotos', 'link')),
         pronta ? h('div', { cls: 'acoes' }, bt('Enviar antes e depois', () => compartilhar(pronta, 'antes-e-depois.jpg'))) : null].filter(Boolean));
     }
     pintar().catch(() => { if (ativo()) el.replaceChildren(h('p', { cls: 'suave' }, 'As fotos não estão disponíveis neste navegador.')); });
@@ -269,7 +271,7 @@
       vis.length ? [h('h2', {}, 'Visitas de hoje'), vis.length > 1 ? h('div', { style: 'margin-bottom:8px' }, bt('Montar rota de hoje', verRota, 'largo')) : null, listaVisitas(vis)] : null,
       secaoAmanha(),
       h('h2', {}, 'Cobrar hoje' + (cob.length ? ` (${cob.length})` : '')),
-      nFila > 1 ? h('div', { style: 'margin-bottom:8px' }, btPro(`Cobrar todos (${nFila})`, () => ir('fila'), 'fila', 'largo')) : null,
+      P.LIGADO && nFila > 1 ? h('div', { style: 'margin-bottom:8px' }, btPro(`Cobrar todos (${nFila})`, () => ir('fila'), 'fila', 'largo')) : null,
       cob.length ? h('ul', { cls: 'lista' }, cob.map(c => h('li', {},
         h('div', { cls: 'linha' }, h('div', {}, nomeCom(cliente(c.clienteId)), h('div', { cls: 'suave' }, servico(c.servicoId).descricao), selo(c.venc < dia ? 'atrasado' : c.venc === dia ? 'hoje' : 'vencer', c.venc)), h('b', { cls: 'valor' }, C.dinheiro(c.valor))),
         h('div', { cls: 'acoes' }, bt('Já pagou', () => receber(c.servicoId, c.valor)), bt('Cobrar', () => cobrar(c), 'forte')))))
@@ -278,7 +280,7 @@
       orcs.length ? [h('h2', {}, `Orçamentos em aberto (${orcs.length})`), listaOrcamentos(orcs)] : null,
       h('h2', {}, 'Este mês'),
       h('div', { cls: 'cartao' }, h('div', { cls: 'numeros' }, [['Recebeu', mes.recebido], ['Gastou', mes.gasto], ['Sobrou', mes.sobrou]].map(([n, v]) => h('div', { cls: n === 'Sobrou' ? 'destaque' : '' }, h('span', { cls: 'suave' }, n), h('b', {}, C.dinheiro(v))))),
-        h('div', { cls: 'acoes duas' }, bt('Ganho por hora', () => ir('hora')), bt('Serviços prontos', () => ir('precos')), bt('Ver gastos', () => ir('gastos')), bt('Anotar gasto', () => formGasto(null))), h('div', { cls: 'acoes' }, btPro('Fechar o mês', () => ir('mes'), 'mes', 'largo'))),
+        h('div', { cls: 'acoes duas' }, bt('Ganho por hora', () => ir('hora')), bt('Serviços prontos', () => ir('precos')), bt('Ver gastos', () => ir('gastos')), bt('Anotar gasto', () => formGasto(null))), P.LIGADO ? h('div', { cls: 'acoes' }, btPro('Fechar o mês', () => ir('mes'), 'mes', 'largo')) : null),
       sum.length ? [h('h2', {}, 'Clientes sumidos'), h('ul', { cls: 'lista' }, sum.map(({ cliente: c, ultimo }) => h('li', {},
         nomeCom(c), h('div', { cls: 'suave' }, `Último serviço: ${ultimo.descricao}, em ${C.dataBr(ultimo.data)}`),
         h('div', { cls: 'acoes' }, bt('Chamar no WhatsApp', () => convidar(c, ultimo), 'forte')))))] : null
@@ -898,7 +900,7 @@
         if (reconfirmar) c.pixTipo = '';
         Object.assign(c, { nome: nomeEu.value.trim(), pix: pix.value.trim(), diasAntes: +antes.value, diasDepois: +depois.value, mesesSumido: +meses.value });
         for (const k in ms) c.modelos[k] = ms[k].value.trim() || C.MODELOS[k];
-        if (salvar()) avisar(reconfirmar ? 'Salvo. Confirme a chave nova em Seu negócio para voltar o Pix com valor.' : 'Ajustes salvos.'); desenhar();
+        if (salvar()) avisar(reconfirmar && P.LIGADO ? 'Salvo. Confirme a chave nova em Seu negócio para voltar o Pix com valor.' : 'Ajustes salvos.'); desenhar();
       } },
       h('label', {}, 'Seu primeiro nome', nomeEu),
       h('label', {}, 'Sua chave Pix', pix, h('span', { cls: 'dica' }, 'Aparece nas mensagens de cobrança.')),

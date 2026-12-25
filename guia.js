@@ -2,6 +2,7 @@
 (function (raiz) {
   'use strict';
   const C = typeof module !== 'undefined' ? require('./core.js') : raiz.Core;
+  const PRO = (typeof module !== 'undefined' ? require('./pro.js') : raiz.Pro).LIGADO;
   const FRASE = 'Fiz a pia da Carla, 580 em duas vezes, vence dia 10';
   const AQUI = { lat: -20.3005, lng: -40.2955 };
 
@@ -65,8 +66,8 @@
       { ver: { t: 'hora' }, alvo: ['.lista'], titulo: 'Qual serviço compensa mais', texto: 'O app calcula quanto você ganhou por hora em cada um.' },
       { ver: { t: 'precos' }, alvo: ['.lista'], titulo: 'Seu preço de costume', texto: 'O app lembra quanto você cobra e sugere o valor na próxima vez.' }
     ] },
-    { id: 'ajustes', icone: 'ajustes', nome: 'Do seu jeito e seguro', resumo: 'Pro, cópia dos dados e tela inicial.', passos: [
-      { ver: { t: 'pro' }, alvo: ['.beneficios'], titulo: 'Quer ir além? Conheça o Pro', texto: 'As funções explicadas até aqui são grátis. Estas são do Pro, com 14 dias de teste sem cartão.' },
+    { id: 'ajustes', icone: 'ajustes', nome: 'Do seu jeito e seguro', resumo: (PRO ? 'Pro, cópia' : 'Aparência, cópia') + ' dos dados e tela inicial.', passos: [
+      ...(PRO ? [{ ver: { t: 'pro' }, alvo: ['.beneficios'], titulo: 'Quer ir além? Conheça o Pro', texto: 'As funções explicadas até aqui são grátis. Estas são do Pro, com 14 dias de teste sem cartão.' }] : []),
       { ver: { t: 'ajustes' }, alvo: ['.tema', '', '.cartao'], titulo: 'Claro ou escuro', texto: 'Em Ajustes você escolhe a aparência, os prazos e o texto das mensagens.' },
       { ver: { t: 'ajustes' }, alvo: ['button', 'Baixar cópia'], titulo: 'Guarde uma cópia', texto: 'Seus dados ficam só neste aparelho. Baixe uma cópia toda semana para não perder nada.' },
       { ver: { t: 'ajustes' }, alvo: ['p', 'Coloque o app', '.cartao'], titulo: 'Deixe o app na tela inicial', texto: 'Faça isso antes de cadastrar clientes. O passo a passo fica aqui, em Ajustes.' }
